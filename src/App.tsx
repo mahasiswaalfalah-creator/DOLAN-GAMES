@@ -848,7 +848,7 @@ function App() {
 function Brand() {
   return (
     <div className="brand-mark-wrap">
-      <div className="brand-mark"><span /><span /><span /><span /></div>
+      <img className="brand-mark" src="/dolan-mark.svg" alt="" aria-hidden="true" />
       <strong>DOLAN</strong>
     </div>
   )
@@ -1591,7 +1591,7 @@ function StudentSplash({ onStart }: { onStart: () => void }) {
       <span className="splash-shape splash-shape-two" />
       <div className="splash-main">
         <div className="splash-logo">
-          <div className="brand-mark"><span /><span /><span /><span /></div>
+        <img className="brand-mark" src="/dolan-mark.svg" alt="" aria-hidden="true" />
           <strong>DOLAN</strong>
         </div>
         <p className="splash-full-name">Digital Olah Logika<br />Ajar Nusantara</p>
