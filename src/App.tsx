@@ -43,6 +43,8 @@ type Question = {
   answer: number
 }
 
+type ImportedQuestion = Omit<Question, 'id'>
+
 type ClassRecord = { name: string; code: string; subject: string }
 type ManagedUser = { id: string; name: string; email: string; role: 'Guru' | 'Siswa'; active: boolean }
 type AdminSettings = { studentJoinEnabled: boolean; pointsPerCorrect: number }
@@ -53,6 +55,137 @@ const classStorageKey = 'dolan.classes.v1'
 const userStorageKey = 'dolan.users.v1'
 const adminSettingsStorageKey = 'dolan.admin-settings.v1'
 const adminCredentialStorageKey = 'dolan.admin-credential.v1'
+
+function parseCsvRows(text: string): string[][] {
+  const source = text.replace(/^\uFEFF/, '')
+  const firstLine = source.split(/\r\n|\n|\r/, 1)[0] ?? ''
+  const delimiters = [',', ';', '\t']
+  const delimiter = delimiters.reduce((selected, candidate) =>
+    firstLine.split(candidate).length > firstLine.split(selected).length ? candidate : selected,
+  )
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let quoted = false
+
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]
+    if (quoted) {
+      if (character === '"') {
+        if (source[index + 1] === '"') {
+          field += '"'
+          index += 1
+        } else {
+          quoted = false
+        }
+      } else {
+        field += character
+      }
+      continue
+    }
+
+    if (character === '"') {
+      if (field.length > 0) throw new Error('Format CSV tidak valid: tanda kutip harus mengawali isi kolom.')
+      quoted = true
+    } else if (character === delimiter) {
+      row.push(field)
+      field = ''
+    } else if (character === '\n' || character === '\r') {
+      row.push(field)
+      if (row.some((cell) => cell.trim())) rows.push(row)
+      row = []
+      field = ''
+      if (character === '\r' && source[index + 1] === '\n') index += 1
+    } else {
+      field += character
+    }
+  }
+
+  if (quoted) throw new Error('Format CSV tidak valid: ada tanda kutip yang belum ditutup.')
+  row.push(field)
+  if (row.some((cell) => cell.trim())) rows.push(row)
+  return rows
+}
+
+function parseQuestionCsv(text: string): { questions: ImportedQuestion[]; errors: string[] } {
+  const rows = parseCsvRows(text)
+  if (rows.length === 0) return { questions: [], errors: ['File CSV kosong.'] }
+
+  const headers = rows[0].map((header) => header.trim().toLowerCase())
+  const requiredHeaders = [
+    'mata_pelajaran',
+    'bab',
+    'soal',
+    'opsi_a',
+    'opsi_b',
+    'opsi_c',
+    'opsi_d',
+    'kunci_jawaban',
+  ]
+  const missingHeaders = requiredHeaders.filter((header) => !headers.includes(header))
+  if (missingHeaders.length) {
+    return {
+      questions: [],
+      errors: [`Kolom wajib tidak ditemukan: ${missingHeaders.join(', ')}.`],
+    }
+  }
+
+  const columnIndex = (name: string) => headers.indexOf(name)
+  const errors: string[] = []
+  const questions: ImportedQuestion[] = []
+
+  for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex]
+    const value = (name: string) => {
+      const index = columnIndex(name)
+      return index < 0 ? '' : (row[index] ?? '').trim()
+    }
+    const lineNumber = rowIndex + 1
+    const requiredValues: Array<[string, string]> = [
+      ['mata_pelajaran', 'mata pelajaran'],
+      ['bab', 'bab'],
+      ['soal', 'teks soal'],
+      ['opsi_a', 'opsi A'],
+      ['opsi_b', 'opsi B'],
+      ['opsi_c', 'opsi C'],
+      ['opsi_d', 'opsi D'],
+      ['kunci_jawaban', 'kunci jawaban'],
+    ]
+    const missingValues = requiredValues
+      .filter(([header]) => !value(header))
+      .map(([, label]) => label)
+    if (missingValues.length) {
+      errors.push(`Baris ${lineNumber}: kolom ${missingValues.join(', ')} wajib diisi.`)
+      continue
+    }
+
+    const answerValue = value('kunci_jawaban').toUpperCase()
+    const answer = /^[A-D]$/.test(answerValue)
+      ? answerValue.charCodeAt(0) - 65
+      : /^[1-4]$/.test(answerValue)
+        ? Number(answerValue) - 1
+        : -1
+    if (answer < 0) {
+      errors.push(`Baris ${lineNumber}: kunci_jawaban harus A, B, C, D, 1, 2, 3, atau 4.`)
+      continue
+    }
+
+    questions.push({
+      subject: value('mata_pelajaran'),
+      chapter: value('bab'),
+      prompt: value('soal'),
+      options: [value('opsi_a'), value('opsi_b'), value('opsi_c'), value('opsi_d')],
+      answer,
+      level: value('level') || 'C3 · Menerapkan',
+      difficulty: value('kesulitan') || 'Sedang',
+    })
+  }
+
+  if (questions.length === 0 && errors.length === 0) {
+    errors.push('Tambahkan setidaknya satu baris soal setelah baris judul kolom.')
+  }
+  return { questions, errors }
+}
 
 const navigation = [
   { page: 'home' as Page, label: 'Beranda', icon: 'home' },
@@ -83,6 +216,7 @@ const iconPaths: Record<string, string> = {
   clock: 'M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22V5.5Zm0 0V19',
   download: 'M12 3v12m-5-5 5 5 5-5M4 20h16',
+  upload: 'M12 16V4m-5 5 5-5 5 5M4 20h16',
   trash: 'M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v6m4-6v6',
 }
 
@@ -220,6 +354,7 @@ function App() {
   const [questions, setQuestions] = useState<Question[]>(readSavedQuestions)
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null)
   const [toast, setToast] = useState('')
+  const [questionImportErrors, setQuestionImportErrors] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [subjectFilter, setSubjectFilter] = useState('Semua')
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null)
@@ -372,6 +507,44 @@ function App() {
     })
     setToast(editingQuestionId === null ? 'Soal berhasil disimpan ke bank soal.' : 'Perubahan soal berhasil disimpan.')
     navigate(role === 'admin' ? 'admin-content' : 'questions')
+  }
+
+  async function importQuestions(file: File) {
+    setQuestionImportErrors([])
+    if (!file.name.toLowerCase().endsWith('.csv')) {
+      setQuestionImportErrors(['Pilih file CSV. Gunakan template impor soal DOLAN.'])
+      return
+    }
+
+    try {
+      const result = parseQuestionCsv(await file.text())
+      if (result.errors.length) {
+        setQuestionImportErrors(result.errors)
+        setToast(`Impor dibatalkan karena ada ${result.errors.length} masalah pada file.`)
+        return
+      }
+
+      setQuestions((current) => {
+        const usedIds = new Set(current.map((question) => question.id))
+        let nextId = Date.now()
+        const imported = result.questions.map((question) => {
+          while (usedIds.has(nextId)) nextId += 1
+          const item = { ...question, id: nextId }
+          usedIds.add(nextId)
+          nextId += 1
+          return item
+        })
+        return [...imported, ...current]
+      })
+      setSearch('')
+      setSubjectFilter('Semua')
+      setToast(`${result.questions.length} soal berhasil diimpor.`)
+    } catch (error) {
+      console.error('Gagal mengimpor bank soal dari CSV:', error)
+      const message = error instanceof Error ? error.message : 'Terjadi kesalahan saat membaca file CSV.'
+      setQuestionImportErrors([message])
+      setToast('Impor soal gagal. Periksa file CSV.')
+    }
   }
 
   function openAddQuestion() {
@@ -664,6 +837,8 @@ function App() {
               onAdd={openAddQuestion}
               onEdit={openEditQuestion}
               onDelete={removeQuestion}
+              onImport={importQuestions}
+              importErrors={questionImportErrors}
             />
           )}
           {(role === 'teacher' || (role === 'admin' && adminAuthenticated)) && page === 'question-form' && (
@@ -1279,6 +1454,8 @@ function QuestionBank({
   onAdd,
   onEdit,
   onDelete,
+  onImport,
+  importErrors,
 }: {
   questions: Question[]
   totalCount: number
@@ -1290,6 +1467,8 @@ function QuestionBank({
   onAdd: () => void
   onEdit: (id: number) => void
   onDelete: (id: number) => void
+  onImport: (file: File) => void
+  importErrors: string[]
 }) {
   return (
     <>
@@ -1297,7 +1476,26 @@ function QuestionBank({
         eyebrow="MATERI PEMBELAJARAN"
         title="Bank soal"
         description="Kumpulan soal siap pakai untuk berbagai sesi game di kelas."
-        action={<><Button variant="secondary" onClick={onAdd}>+ Tambah soal</Button><Button onClick={onAdd} icon="plus">Buat kuis baru</Button></>}
+        action={
+          <>
+            <a className="button button-secondary" href="/template-soal-dolan.csv" download><Icon name="download" size={16} /> Template CSV</a>
+            <label className="button button-secondary question-import-button">
+              <Icon name="upload" size={16} /> Impor soal
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                aria-label="Pilih file CSV untuk impor soal"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0]
+                  if (file) void onImport(file)
+                  event.currentTarget.value = ''
+                }}
+              />
+            </label>
+            <Button variant="secondary" onClick={onAdd}>+ Tambah soal</Button>
+            <Button onClick={onAdd} icon="plus">Buat kuis baru</Button>
+          </>
+        }
       />
       <div className="bank-toolbar">
         <label className="search-field"><Icon name="search" size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari kuis atau bab..." /></label>
@@ -1307,6 +1505,13 @@ function QuestionBank({
           ))}
         </div>
       </div>
+      <p className="question-import-help">Isi template satu baris per soal. Kunci jawaban dapat berupa A-D atau 1-4; kolom level dan kesulitan opsional. Template CSV bisa dibuka di Excel.</p>
+      {importErrors.length > 0 && (
+        <div className="question-import-feedback" role="alert">
+          <strong>Impor dibatalkan. Perbaiki file lalu coba lagi:</strong>
+          <ul>{importErrors.map((error, index) => <li key={`${index}-${error}`}>{error}</li>)}</ul>
+        </div>
+      )}
       <div className="bank-summary"><span><strong>{questions.length}</strong> kuis ditemukan</span><span>Urutkan: <select aria-label="Urutkan kuis"><option>Terbaru</option><option>Nama bab</option></select></span></div>
       {questions.length === 0 ? (
         <EmptyState title={totalCount === 0 ? 'Bank soal masih kosong' : 'Soal belum ditemukan'} description={totalCount === 0 ? 'Tambahkan soal pertamamu untuk mulai menyusun sesi belajar.' : 'Coba ubah kata pencarian atau filter mata pelajaran.'} action={totalCount === 0 ? <Button onClick={onAdd} icon="plus">Tambah soal</Button> : undefined} />

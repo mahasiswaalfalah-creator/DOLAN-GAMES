@@ -23,6 +23,10 @@ Buka alamat lokal yang ditampilkan Vite (biasanya `http://localhost:5173`). Sete
 
 Nama aplikasi tetap DOLAN. Data lama/demo di browser dibersihkan saat pembaruan pertama; soal dan kelas yang dibuat sendiri tersimpan di browser ini.
 
+### Impor soal
+
+Di **Bank soal**, unduh template CSV lalu isi satu baris untuk setiap soal. Kolom mata pelajaran, bab, soal, empat opsi, dan kunci jawaban wajib diisi; kunci dapat berupa A-D atau 1-4. Kolom level dan kesulitan bersifat opsional. Template bisa diedit di aplikasi spreadsheet dan disimpan sebagai CSV. Impor memeriksa semua baris terlebih dahulu dan membatalkan seluruh file jika menemukan kesalahan. Soal yang berhasil diimpor tersimpan di browser ini.
+
 ## Batasan prototype
 
 Panel administrator meminta pembuatan akun pertama kali, lalu email dan kata sandi setiap kali masuk kembali. Kata sandi disimpan sebagai hash di browser ini. Ini hanya pengunci antarmuka lokal, bukan autentikasi server; orang yang memakai perangkat/browser yang sama masih dapat menghapus data lokal dan membuat akun baru. Tombol kosongkan data juga menghapus akun administrator.
