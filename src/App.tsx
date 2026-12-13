@@ -44,7 +44,8 @@ type Question = {
   answer: number
 }
 
-type ImportedQuestion = Omit<Question, 'id'>
+type QuestionDraft = Omit<Question, 'id'>
+type ImportedQuestion = QuestionDraft
 
 type ClassRecord = { name: string; code: string; subject: string }
 type ManagedUser = { id: string; name: string; email: string; role: 'Guru' | 'Siswa'; active: boolean }
@@ -56,6 +57,20 @@ const classStorageKey = 'dolan.classes.v1'
 const userStorageKey = 'dolan.users.v1'
 const adminSettingsStorageKey = 'dolan.admin-settings.v1'
 const adminCredentialStorageKey = 'dolan.admin-credential.v1'
+const questionLevelOptions = ['C3 · Menerapkan', 'C2 · Memahami', 'C4 · Menganalisis']
+const questionDifficultyOptions = ['Sedang', 'Mudah', 'Sulit']
+
+function createEmptyQuestion(): QuestionDraft {
+  return {
+    prompt: '',
+    subject: '',
+    chapter: '',
+    level: questionLevelOptions[0],
+    difficulty: questionDifficultyOptions[0],
+    options: ['', '', '', ''],
+    answer: 0,
+  }
+}
 
 function parseCsvRows(text: string): string[][] {
   const source = text.replace(/^\uFEFF/, '')
@@ -166,10 +181,20 @@ function parseQuestionRows(rows: string[][]): { questions: ImportedQuestion[]; e
       : /^[1-4]$/.test(answerValue)
         ? Number(answerValue) - 1
         : -1
+    const level = value('level') || questionLevelOptions[0]
+    const difficulty = value('kesulitan') || questionDifficultyOptions[0]
     if (answer < 0) {
       errors.push(`Baris ${lineNumber}: kunci_jawaban harus A, B, C, D, 1, 2, 3, atau 4.`)
-      continue
     }
+    const invalidLevel = !questionLevelOptions.includes(level)
+    const invalidDifficulty = !questionDifficultyOptions.includes(difficulty)
+    if (invalidLevel) {
+      errors.push(`Baris ${lineNumber}: level harus salah satu dari ${questionLevelOptions.join(', ')}.`)
+    }
+    if (invalidDifficulty) {
+      errors.push(`Baris ${lineNumber}: kesulitan harus salah satu dari ${questionDifficultyOptions.join(', ')}.`)
+    }
+    if (answer < 0 || invalidLevel || invalidDifficulty) continue
 
     questions.push({
       subject: value('mata_pelajaran'),
@@ -177,8 +202,8 @@ function parseQuestionRows(rows: string[][]): { questions: ImportedQuestion[]; e
       prompt: value('soal'),
       options: [value('opsi_a'), value('opsi_b'), value('opsi_c'), value('opsi_d')],
       answer,
-      level: value('level') || 'C3 · Menerapkan',
-      difficulty: value('kesulitan') || 'Sedang',
+      level,
+      difficulty,
     })
   }
 
@@ -388,13 +413,7 @@ function App() {
   const [adminCredential, setAdminCredential] = useState<AdminCredential | null>(readAdminCredential)
   const [adminAuthenticated, setAdminAuthenticated] = useState(false)
   const [boardReturnRole, setBoardReturnRole] = useState<'teacher' | 'admin'>('teacher')
-  const [newQuestion, setNewQuestion] = useState({
-    prompt: '',
-    subject: '',
-    chapter: '',
-    options: ['', '', '', ''],
-    answer: 0,
-  })
+  const [newQuestion, setNewQuestion] = useState<QuestionDraft>(createEmptyQuestion)
   const [sessionTemplate, setSessionTemplate] = useState('Speed Clash')
   const [gameMode, setGameMode] = useState('Latihan · semua siswa main sampai akhir')
   const [sessionCreated, setSessionCreated] = useState(false)
@@ -503,8 +522,8 @@ function App() {
       id: editingQuestionId ?? Date.now(),
       subject: newQuestion.subject,
       chapter: newQuestion.chapter,
-      level: 'C3 · Menerapkan',
-      difficulty: 'Sedang',
+      level: newQuestion.level,
+      difficulty: newQuestion.difficulty,
       prompt: newQuestion.prompt.trim(),
       options: newQuestion.options.map((option) => option.trim()),
       answer: newQuestion.answer,
@@ -515,13 +534,7 @@ function App() {
         : items.map((existing) => (existing.id === editingQuestionId ? item : existing)),
     )
     setEditingQuestionId(null)
-    setNewQuestion({
-      prompt: '',
-      subject: '',
-      chapter: '',
-      options: ['', '', '', ''],
-      answer: 0,
-    })
+    setNewQuestion(createEmptyQuestion())
     setToast(editingQuestionId === null ? 'Soal berhasil disimpan ke bank soal.' : 'Perubahan soal berhasil disimpan.')
     navigate(role === 'admin' ? 'admin-content' : 'questions')
   }
@@ -566,13 +579,7 @@ function App() {
 
   function openAddQuestion() {
     setEditingQuestionId(null)
-    setNewQuestion({
-      prompt: '',
-      subject: '',
-      chapter: '',
-      options: ['', '', '', ''],
-      answer: 0,
-    })
+    setNewQuestion(createEmptyQuestion())
     navigate('question-form')
   }
 
@@ -587,6 +594,8 @@ function App() {
       prompt: question.prompt,
       subject: question.subject,
       chapter: question.chapter,
+      level: question.level || questionLevelOptions[0],
+      difficulty: question.difficulty || questionDifficultyOptions[0],
       options: question.options,
       answer: question.answer,
     })
@@ -1563,9 +1572,9 @@ function QuestionForm({
   onSubmit,
   onCancel,
 }: {
-  value: { prompt: string; subject: string; chapter: string; options: string[]; answer: number }
+  value: QuestionDraft
   isEditing: boolean
-  onChange: (value: { prompt: string; subject: string; chapter: string; options: string[]; answer: number }) => void
+  onChange: (value: QuestionDraft) => void
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void
   onCancel: () => void
 }) {
@@ -1580,8 +1589,8 @@ function QuestionForm({
             <label>Mata pelajaran<input value={value.subject} onChange={(event) => onChange({ ...value, subject: event.target.value })} placeholder="Contoh: Matematika" required /></label>
             <label>Bab / topik<input value={value.chapter} onChange={(event) => onChange({ ...value, chapter: event.target.value })} placeholder="Contoh: Persamaan linear" required /></label>
             <label>Tipe soal<select><option>Pilihan ganda</option></select></label>
-            <label>Level Bloom<select><option>C3 · Menerapkan</option><option>C2 · Memahami</option><option>C4 · Menganalisis</option></select></label>
-            <label>Kesulitan<select><option>Sedang</option><option>Mudah</option><option>Sulit</option></select></label>
+            <label>Level Bloom<select value={value.level} onChange={(event) => onChange({ ...value, level: event.target.value })}>{questionLevelOptions.map((level) => <option key={level}>{level}</option>)}</select></label>
+            <label>Kesulitan<select value={value.difficulty} onChange={(event) => onChange({ ...value, difficulty: event.target.value })}>{questionDifficultyOptions.map((difficulty) => <option key={difficulty}>{difficulty}</option>)}</select></label>
             <label>Durasi (detik)<input type="number" defaultValue="30" min="5" max="180" /></label>
           </div>
         </section>

@@ -25,7 +25,7 @@ Nama aplikasi tetap DOLAN. Data lama/demo di browser dibersihkan saat pembaruan 
 
 ### Impor soal
 
-Di **Bank soal**, unduh template Excel untuk melihat contoh pengisian dan pilihan dropdown pada kunci jawaban, level, serta kesulitan. Isi lembar **Bank Soal** satu baris untuk setiap soal; lembar **Contoh & Petunjuk** hanya panduan. Kolom mata pelajaran, bab, soal, empat opsi, dan kunci jawaban wajib diisi. Template CSV juga tersedia dan file CSV tetap dapat diimpor. Impor memeriksa semua baris terlebih dahulu dan membatalkan seluruh file jika menemukan kesalahan. Soal yang berhasil diimpor tersimpan di browser ini.
+Di **Bank soal**, unduh template Excel untuk melihat contoh pengisian dan pilihan dropdown pada kunci jawaban, level, serta kesulitan. Pilihan level dan kesulitan mengikuti formulir soal di game; formulir tersebut juga menyimpan nilai yang dipilih. Isi lembar **Bank Soal** satu baris untuk setiap soal; lembar **Contoh & Petunjuk** hanya panduan. Kolom mata pelajaran, bab, soal, empat opsi, dan kunci jawaban wajib diisi. Template CSV juga tersedia dan file CSV tetap dapat diimpor. Impor memeriksa semua baris terlebih dahulu dan membatalkan seluruh file jika menemukan kesalahan. Soal yang berhasil diimpor tersimpan di browser ini.
 
 ## Batasan prototype
 
