@@ -1,3 +1,4 @@
+import readXlsxFile from 'read-excel-file/browser'
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
@@ -107,9 +108,8 @@ function parseCsvRows(text: string): string[][] {
   return rows
 }
 
-function parseQuestionCsv(text: string): { questions: ImportedQuestion[]; errors: string[] } {
-  const rows = parseCsvRows(text)
-  if (rows.length === 0) return { questions: [], errors: ['File CSV kosong.'] }
+function parseQuestionRows(rows: string[][]): { questions: ImportedQuestion[]; errors: string[] } {
+  if (rows.length === 0) return { questions: [], errors: ['File tidak berisi data.'] }
 
   const headers = rows[0].map((header) => header.trim().toLowerCase())
   const requiredHeaders = [
@@ -136,6 +136,7 @@ function parseQuestionCsv(text: string): { questions: ImportedQuestion[]; errors
 
   for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
     const row = rows[rowIndex]
+    if (row.every((cell) => !cell.trim())) continue
     const value = (name: string) => {
       const index = columnIndex(name)
       return index < 0 ? '' : (row[index] ?? '').trim()
@@ -185,6 +186,22 @@ function parseQuestionCsv(text: string): { questions: ImportedQuestion[]; errors
     errors.push('Tambahkan setidaknya satu baris soal setelah baris judul kolom.')
   }
   return { questions, errors }
+}
+
+async function parseQuestionFile(file: File): Promise<{ questions: ImportedQuestion[]; errors: string[] }> {
+  if (file.name.toLowerCase().endsWith('.csv')) {
+    return parseQuestionRows(parseCsvRows(await file.text()))
+  }
+  if (file.name.toLowerCase().endsWith('.xlsx')) {
+    const sheets = await readXlsxFile(file)
+    const questionSheet = sheets.find((sheet) => sheet.sheet === 'Bank Soal')
+    if (!questionSheet) {
+      throw new Error('Lembar "Bank Soal" tidak ditemukan. Gunakan template Excel DOLAN.')
+    }
+    const rows = questionSheet.data.map((row) => row.map((cell) => cell === null ? '' : String(cell)))
+    return parseQuestionRows(rows)
+  }
+  throw new Error('Pilih file CSV atau Excel (.xlsx).')
 }
 
 const navigation = [
@@ -511,13 +528,13 @@ function App() {
 
   async function importQuestions(file: File) {
     setQuestionImportErrors([])
-    if (!file.name.toLowerCase().endsWith('.csv')) {
-      setQuestionImportErrors(['Pilih file CSV. Gunakan template impor soal DOLAN.'])
+    if (!/\.(csv|xlsx)$/i.test(file.name)) {
+      setQuestionImportErrors(['Pilih file CSV atau Excel (.xlsx).'])
       return
     }
 
     try {
-      const result = parseQuestionCsv(await file.text())
+      const result = await parseQuestionFile(file)
       if (result.errors.length) {
         setQuestionImportErrors(result.errors)
         setToast(`Impor dibatalkan karena ada ${result.errors.length} masalah pada file.`)
@@ -1478,13 +1495,14 @@ function QuestionBank({
         description="Kumpulan soal siap pakai untuk berbagai sesi game di kelas."
         action={
           <>
+            <a className="button button-secondary" href="/template-soal-dolan.xlsx" download><Icon name="download" size={16} /> Template Excel</a>
             <a className="button button-secondary" href="/template-soal-dolan.csv" download><Icon name="download" size={16} /> Template CSV</a>
             <label className="button button-secondary question-import-button">
               <Icon name="upload" size={16} /> Impor soal
               <input
                 type="file"
-                accept=".csv,text/csv"
-                aria-label="Pilih file CSV untuk impor soal"
+                accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                aria-label="Pilih file CSV atau Excel untuk impor soal"
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0]
                   if (file) void onImport(file)
@@ -1505,7 +1523,7 @@ function QuestionBank({
           ))}
         </div>
       </div>
-      <p className="question-import-help">Isi template satu baris per soal. Kunci jawaban dapat berupa A-D atau 1-4; kolom level dan kesulitan opsional. Template CSV bisa dibuka di Excel.</p>
+      <p className="question-import-help">Template Excel memiliki contoh dan pilihan dropdown. Isi satu baris per soal; kunci jawaban dapat berupa A-D atau 1-4. Kolom level dan kesulitan opsional. File CSV tetap didukung.</p>
       {importErrors.length > 0 && (
         <div className="question-import-feedback" role="alert">
           <strong>Impor dibatalkan. Perbaiki file lalu coba lagi:</strong>
