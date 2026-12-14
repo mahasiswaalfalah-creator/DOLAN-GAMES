@@ -15,11 +15,11 @@ Buka alamat lokal yang ditampilkan Vite (biasanya `http://localhost:5173`). Sete
 
 ## Mulai menggunakan
 
-1. Masuk ke **Bank soal** dan buat soal pertama.
-2. Buka **Kelas & siswa** untuk membuat kelas pertama.
-3. Buat sesi dari **Sesi game** setelah ada minimal satu soal dan satu kelas.
-4. Bagikan kode sesi kepada siswa dan buka Smartboard dari pilihan **Tampilan**.
-5. Pilih **Administrator** dari pilihan **Tampilan** untuk mengelola akun lokal, kelas, bank soal, sesi, dan aturan dasar aplikasi.
+1. Alamat utama membuka halaman siswa. Saat mendaftar, siswa wajib mengisi asal sekolah, yang dapat dilihat administrator pada permintaan akun. Guru dapat memilih masuk atau mendaftar dari tautan **Masuk sebagai guru**.
+2. Pendaftaran siswa dan guru menunggu persetujuan administrator. Setelah disetujui di **Administrator → Pengguna**, akun dapat digunakan untuk masuk.
+3. Saat pertama kali membuka **Administrator**, buat akun administrator awal. Administrator berikutnya harus mengirim pendaftaran dan menunggu persetujuan administrator yang sudah ada.
+4. Setelah masuk sebagai guru, buat soal di **Bank soal**, kelas di **Kelas & siswa**, lalu sesi di **Sesi game**.
+5. Bagikan kode sesi kepada siswa dan buka Smartboard dari pilihan **Tampilan**.
 
 Nama aplikasi tetap DOLAN. Data lama/demo di browser dibersihkan saat pembaruan pertama; soal dan kelas yang dibuat sendiri tersimpan di browser ini.
 
@@ -29,9 +29,9 @@ Di **Bank soal**, unduh template Excel untuk melihat contoh pengisian dan piliha
 
 ## Batasan prototype
 
-Panel administrator meminta pembuatan akun pertama kali, lalu email dan kata sandi setiap kali masuk kembali. Kata sandi disimpan sebagai hash di browser ini. Ini hanya pengunci antarmuka lokal, bukan autentikasi server; orang yang memakai perangkat/browser yang sama masih dapat menghapus data lokal dan membuat akun baru. Tombol kosongkan data juga menghapus akun administrator.
+Alur daftar, masuk, dan persetujuan akun saat ini hanya demo lokal. Data pendaftaran, status persetujuan, akun, dan kata sandi yang sudah di-hash disimpan di browser yang sama; permintaan tidak terkirim ke administrator lain atau lintas perangkat. Pengguna dapat memodifikasi penyimpanan lokal, jadi ini bukan autentikasi produksi dan belum aman untuk aplikasi publik. Tombol kosongkan data juga menghapus akun administrator dan pendaftaran.
 
-Login guru belum menggunakan autentikasi sungguhan. Data tidak disinkronkan antarperangkat; kode room hanya berlaku dalam sesi aplikasi lokal. QR scanner, multiplayer real-time, laporan/peringkat hasil, dan backend belum tersedia.
+Belum ada Supabase/backend, sinkronisasi antarperangkat, atau pemulihan kata sandi. Kode room hanya berlaku dalam sesi aplikasi lokal. QR scanner, multiplayer real-time, serta laporan/peringkat hasil juga belum tersedia.
 
 ## Pengumpulan tugas
 

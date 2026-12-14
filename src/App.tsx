@@ -1,5 +1,5 @@
 import readXlsxFile from 'read-excel-file/browser'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 
 type Role = 'teacher' | 'student' | 'board' | 'login' | 'admin'
@@ -12,7 +12,9 @@ type Page =
   | 'classes'
   | 'reports'
   | 'settings'
-  | 'teacher-login'
+  | 'account-login'
+  | 'account-register'
+  | 'account-pending'
   | 'admin-auth'
   | 'admin-home'
   | 'admin-users'
@@ -49,12 +51,31 @@ type ImportedQuestion = QuestionDraft
 
 type ClassRecord = { name: string; code: string; subject: string }
 type ManagedUser = { id: string; name: string; email: string; role: 'Guru' | 'Siswa'; active: boolean }
+type AccountRole = 'Guru' | 'Siswa' | 'Administrator'
+type RegistrationRequest = {
+  id: string
+  name: string
+  email: string
+  school?: string
+  role: AccountRole
+  status: 'pending' | 'approved' | 'rejected'
+  salt: string
+  passwordHash: string
+  createdAt: string
+}
 type AdminSettings = { studentJoinEnabled: boolean; pointsPerCorrect: number }
 type AdminCredential = { email: string; salt: string; passwordHash: string }
+
+type AppDialogSpec =
+  | { kind: 'alert'; title: string; message: string }
+  | { kind: 'confirm'; title: string; message: string; confirmLabel: string; danger: boolean; onConfirm: () => void }
+  | { kind: 'prompt'; title: string; message: string; label: string; placeholder: string; submitLabel: string; onSubmit: (value: string) => void }
+type AppDialogState = AppDialogSpec & { id: number }
 
 const questionStorageKey = 'dolan.questions.v2'
 const classStorageKey = 'dolan.classes.v1'
 const userStorageKey = 'dolan.users.v1'
+const registrationStorageKey = 'dolan.registration-requests.v1'
 const adminSettingsStorageKey = 'dolan.admin-settings.v1'
 const adminCredentialStorageKey = 'dolan.admin-credential.v1'
 const questionLevelOptions = ['C3 · Menerapkan', 'C2 · Memahami', 'C4 · Menganalisis']
@@ -326,6 +347,31 @@ function readSavedUsers(): ManagedUser[] {
   }
 }
 
+function readRegistrationRequests(): RegistrationRequest[] {
+  const saved = localStorage.getItem(registrationStorageKey)
+  if (!saved) return []
+  try {
+    const parsed: unknown = JSON.parse(saved)
+    const isRequest = (value: unknown): value is RegistrationRequest =>
+      typeof value === 'object' &&
+      value !== null &&
+      'id' in value && typeof value.id === 'string' &&
+      'name' in value && typeof value.name === 'string' &&
+      'email' in value && typeof value.email === 'string' &&
+      (!('school' in value) || typeof value.school === 'string') &&
+      'role' in value && (value.role === 'Guru' || value.role === 'Siswa' || value.role === 'Administrator') &&
+      'status' in value && (value.status === 'pending' || value.status === 'approved' || value.status === 'rejected') &&
+      'salt' in value && typeof value.salt === 'string' &&
+      'passwordHash' in value && typeof value.passwordHash === 'string' &&
+      'createdAt' in value && typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt))
+    if (Array.isArray(parsed) && parsed.every(isRequest)) return parsed
+    throw new Error('Daftar permintaan akun bukan daftar yang valid.')
+  } catch (error) {
+    console.error('Gagal membaca permintaan akun lokal:', error)
+    return []
+  }
+}
+
 function readAdminSettings(): AdminSettings {
   const saved = localStorage.getItem(adminSettingsStorageKey)
   if (!saved) return { studentJoinEnabled: true, pointsPerCorrect: 120 }
@@ -391,11 +437,13 @@ function App() {
       .format(new Date())
       .toUpperCase(),
   )
-  const [role, setRole] = useState<Role>('teacher')
-  const [page, setPage] = useState<Page>('home')
+  const [role, setRole] = useState<Role>('student')
+  const [page, setPage] = useState<Page>('student-splash')
   const [questions, setQuestions] = useState<Question[]>(readSavedQuestions)
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null)
   const [toast, setToast] = useState('')
+  const [appDialog, setAppDialog] = useState<AppDialogState | null>(null)
+  const dialogSequence = useRef(0)
   const [questionImportErrors, setQuestionImportErrors] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [subjectFilter, setSubjectFilter] = useState('Semua')
@@ -409,6 +457,8 @@ function App() {
   const [className, setClassName] = useState('')
   const [classes, setClasses] = useState<ClassRecord[]>(readSavedClasses)
   const [users, setUsers] = useState<ManagedUser[]>(readSavedUsers)
+  const [registrationRequests, setRegistrationRequests] = useState<RegistrationRequest[]>(readRegistrationRequests)
+  const [authRole, setAuthRole] = useState<AccountRole>('Siswa')
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(readAdminSettings)
   const [adminCredential, setAdminCredential] = useState<AdminCredential | null>(readAdminCredential)
   const [adminAuthenticated, setAdminAuthenticated] = useState(false)
@@ -460,6 +510,14 @@ function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(registrationStorageKey, JSON.stringify(registrationRequests))
+    } catch (error) {
+      console.error('Gagal menyimpan permintaan akun lokal:', error)
+    }
+  }, [registrationRequests])
+
+  useEffect(() => {
+    try {
       localStorage.setItem(adminSettingsStorageKey, JSON.stringify(adminSettings))
     } catch (error) {
       console.error('Gagal menyimpan pengaturan administrator lokal:', error)
@@ -480,6 +538,43 @@ function App() {
     const timer = window.setTimeout(() => setToast(''), 3200)
     return () => window.clearTimeout(timer)
   }, [toast])
+
+  function showAppDialog(dialog: AppDialogSpec) {
+    dialogSequence.current += 1
+    setAppDialog({ ...dialog, id: dialogSequence.current })
+  }
+
+  function showInfo(title: string, message: string) {
+    showAppDialog({ kind: 'alert', title, message })
+  }
+
+  function requestConfirmation(
+    title: string,
+    message: string,
+    onConfirm: () => void,
+    confirmLabel = 'Ya, lanjutkan',
+    danger = false,
+  ) {
+    showAppDialog({ kind: 'confirm', title, message, onConfirm, confirmLabel, danger })
+  }
+
+  function requestTextInput(
+    title: string,
+    message: string,
+    onSubmit: (value: string) => void,
+    label = 'Nama kelas',
+    placeholder = 'Contoh: Kelas 7A',
+    submitLabel = 'Tambah kelas',
+  ) {
+    showAppDialog({ kind: 'prompt', title, message, label, placeholder, submitLabel, onSubmit })
+  }
+
+  function handleDialogConfirm(value?: string) {
+    const dialog = appDialog
+    setAppDialog(null)
+    if (dialog?.kind === 'confirm') dialog.onConfirm()
+    if (dialog?.kind === 'prompt' && value !== undefined) dialog.onSubmit(value)
+  }
 
   function navigate(nextPage: Page) {
     setPage(nextPage)
@@ -608,9 +703,16 @@ function App() {
       setToast('Soal yang ingin dihapus tidak ditemukan.')
       return
     }
-    if (!window.confirm(`Hapus soal "${question.prompt}" dari bank soal?`)) return
-    setQuestions((items) => items.filter((item) => item.id !== id))
-    setToast('Soal berhasil dihapus.')
+    requestConfirmation(
+      'Hapus soal?',
+      `Soal "${question.prompt}" akan dihapus dari bank soal.`,
+      () => {
+        setQuestions((items) => items.filter((item) => item.id !== id))
+        setToast('Soal berhasil dihapus.')
+      },
+      'Hapus soal',
+      true,
+    )
   }
 
   function startSession(event: React.FormEvent<HTMLFormElement>) {
@@ -653,18 +755,86 @@ function App() {
     navigate('game')
   }
 
-  function signInTeacher(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setRole('teacher')
-    navigate('home')
-    setToast('Profil guru demo berhasil dibuka.')
+  function openAccountAccess(targetRole: AccountRole, mode: 'login' | 'register') {
+    setAuthRole(targetRole)
+    if (targetRole === 'Administrator' && mode === 'login') {
+      setRole('admin')
+      navigate('admin-auth')
+      return
+    }
+    setRole('login')
+    navigate(mode === 'login' ? 'account-login' : 'account-register')
+  }
+
+  async function registerAccount(name: string, email: string, password: string, school = '') {
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!name.trim() || !normalizedEmail) throw new Error('Nama dan email wajib diisi.')
+    if (authRole === 'Siswa' && !school.trim()) throw new Error('Asal sekolah wajib diisi.')
+    if (password.length < 8) throw new Error('Kata sandi harus minimal 8 karakter.')
+    if (registrationRequests.some((request) => request.email === normalizedEmail) ||
+      users.some((user) => user.email.toLowerCase() === normalizedEmail) ||
+      adminCredential?.email === normalizedEmail) {
+      throw new Error('Email tersebut sudah terdaftar.')
+    }
+    const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const request: RegistrationRequest = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: name.trim(),
+      email: normalizedEmail,
+      ...(authRole === 'Siswa' ? { school: school.trim() } : {}),
+      role: authRole,
+      status: 'pending',
+      salt,
+      passwordHash: await hashAdminPassword(password, salt),
+      createdAt: new Date().toISOString(),
+    }
+    setRegistrationRequests((items) => [...items, request])
+    setRole('login')
+    navigate('account-pending')
+  }
+
+  async function loginAccount(email: string, password: string, requestedRole = authRole) {
+    const normalizedEmail = email.trim().toLowerCase()
+    const account = registrationRequests.find((request) => request.email === normalizedEmail && request.role === requestedRole)
+    if (!account) throw new Error('Akun tidak ditemukan. Silakan daftar terlebih dahulu.')
+    if (account.status === 'pending') throw new Error('Akun sedang menunggu verifikasi administrator.')
+    if (account.status === 'rejected') throw new Error('Pendaftaran akun ini ditolak. Hubungi administrator.')
+    const passwordHash = await hashAdminPassword(password, account.salt)
+    if (passwordHash !== account.passwordHash) throw new Error('Email atau kata sandi salah.')
+    setProfileName(account.name)
+    setProfileEmail(account.email)
+    if (account.role === 'Siswa') {
+      setStudentName(account.name)
+      setRole('student')
+      navigate('student-home')
+    } else if (account.role === 'Guru') {
+      setRole('teacher')
+      navigate('home')
+    } else {
+      setAdminAuthenticated(true)
+      setRole('admin')
+      navigate('admin-home')
+    }
+  }
+
+  function reviewRegistration(id: string, status: RegistrationRequest['status']) {
+    setRegistrationRequests((items) => items.map((request) => request.id === id ? { ...request, status } : request))
+    const request = registrationRequests.find((item) => item.id === id)
+    if (request) setToast(status === 'approved' ? `Akun ${request.name} disetujui.` : `Pendaftaran ${request.name} ditolak.`)
   }
 
   async function createAdminAccount(email: string, password: string) {
     if (adminCredential) throw new Error('Akun administrator sudah dibuat. Silakan masuk.')
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!normalizedEmail) throw new Error('Email administrator wajib diisi.')
+    if (password.length < 8) throw new Error('Kata sandi harus minimal 8 karakter.')
+    if (registrationRequests.some((request) => request.email === normalizedEmail) ||
+      users.some((user) => user.email.toLowerCase() === normalizedEmail)) {
+      throw new Error('Email tersebut sudah terdaftar.')
+    }
     const saltBytes = crypto.getRandomValues(new Uint8Array(16))
     const salt = Array.from(saltBytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-    const credential = { email: email.trim().toLowerCase(), salt, passwordHash: await hashAdminPassword(password, salt) }
+    const credential = { email: normalizedEmail, salt, passwordHash: await hashAdminPassword(password, salt) }
     setAdminCredential(credential)
     setAdminAuthenticated(true)
     navigate('admin-home')
@@ -672,20 +842,23 @@ function App() {
   }
 
   async function loginAdmin(email: string, password: string) {
-    if (!adminCredential) throw new Error('Akun administrator belum dibuat.')
-    const passwordHash = await hashAdminPassword(password, adminCredential.salt)
-    if (email.trim().toLowerCase() !== adminCredential.email || passwordHash !== adminCredential.passwordHash) {
-      throw new Error('Email atau kata sandi administrator salah.')
+    const normalizedEmail = email.trim().toLowerCase()
+    if (adminCredential && normalizedEmail === adminCredential.email) {
+      const passwordHash = await hashAdminPassword(password, adminCredential.salt)
+      if (passwordHash !== adminCredential.passwordHash) throw new Error('Email atau kata sandi administrator salah.')
+      setAdminAuthenticated(true)
+      setRole('admin')
+      navigate('admin-home')
+      setToast('Berhasil masuk sebagai administrator.')
+      return
     }
-    setAdminAuthenticated(true)
-    navigate('admin-home')
-    setToast('Berhasil masuk sebagai administrator.')
+    await loginAccount(email, password, 'Administrator')
   }
 
   function logoutAdmin() {
     setAdminAuthenticated(false)
-    setRole('teacher')
-    navigate('home')
+    setRole('student')
+    navigate('student-splash')
     setToast('Kamu sudah keluar dari panel administrator.')
   }
 
@@ -693,6 +866,7 @@ function App() {
     setQuestions([])
     setClasses([])
     setUsers([])
+    setRegistrationRequests([])
     setAdminSettings({ studentJoinEnabled: true, pointsPerCorrect: 120 })
     setSessionCreated(false)
     setDraftSaved(false)
@@ -709,8 +883,8 @@ function App() {
     setProfileEmail('')
     setAdminCredential(null)
     setAdminAuthenticated(false)
-    setRole('admin')
-    navigate('admin-auth')
+    setRole('student')
+    navigate('student-splash')
     setToast('Data lokal aplikasi sudah dikosongkan.')
   }
 
@@ -731,13 +905,17 @@ function App() {
   return (
     <div className={`app-shell ${role === 'student' ? 'student-shell' : ''} ${role === 'student' && page === 'student-splash' ? 'splash-shell' : ''}`}>
       {role === 'teacher' && (
-        <TeacherSidebar page={page} navigate={navigate} profileName={profileName} />
+        <TeacherSidebar page={page} navigate={navigate} profileName={profileName} onHelp={() => showInfo('Panduan DOLAN', 'Buat bank soal, atur sesi, lalu bagikan kode room ke siswa.')} />
       )}
       {role === 'admin' && adminAuthenticated && (
-        <AdminSidebar page={page} navigate={navigate} onLogout={logoutAdmin} />
+        <AdminSidebar page={page} navigate={navigate} onLogout={logoutAdmin} pendingCount={registrationRequests.filter((request) => request.status === 'pending').length} />
       )}
       {role === 'student' && page === 'student-splash' && (
-        <StudentSplash onStart={navTo('student-home')} />
+        <StudentSplash
+          onStudentLogin={() => openAccountAccess('Siswa', 'login')}
+          onTeacherLogin={() => openAccountAccess('Guru', 'login')}
+          onAdministrator={() => openAccountAccess('Administrator', 'login')}
+        />
       )}
       <div className="app-main">
         {!(role === 'student' && page === 'student-splash') && <header className="topbar">
@@ -751,6 +929,7 @@ function App() {
             )}
           </div>
           <div className="topbar-actions">
+            {role !== 'login' && !(role === 'admin' && !adminAuthenticated) && <>
             <label className="role-select-label" htmlFor="role-select">Tampilan</label>
             <select
               id="role-select"
@@ -758,19 +937,36 @@ function App() {
               value={role}
               onChange={(event) => {
                 const nextRole = event.target.value as Role
+                if (nextRole === 'teacher') {
+                  openAccountAccess('Guru', 'login')
+                  return
+                }
+                if (nextRole === 'admin') {
+                  openAccountAccess('Administrator', 'login')
+                  return
+                }
+                if (nextRole === 'student') {
+                  setAdminAuthenticated(false)
+                  setRole('student')
+                  navigate('student-splash')
+                  return
+                }
                 if (nextRole === 'board') setBoardReturnRole(role === 'admin' ? 'admin' : 'teacher')
-                if (nextRole === 'admin' || (role === 'admin' && nextRole !== 'board')) setAdminAuthenticated(false)
                 setRole(nextRole)
-                navigate(nextRole === 'teacher' ? 'home' : nextRole === 'student' ? 'student-splash' : nextRole === 'login' ? 'teacher-login' : nextRole === 'admin' ? 'admin-auth' : 'board-game')
+                navigate('board-game')
               }}
             >
               <option value="teacher">Guru</option>
               <option value="student">Siswa</option>
-              <option value="board">Smartboard</option>
-              <option value="login">Login guru</option>
+              {(role === 'teacher' || (role === 'admin' && adminAuthenticated)) && <option value="board">Smartboard</option>}
               <option value="admin">Administrator</option>
             </select>
-            <button className="icon-button notification-button" aria-label="Notifikasi" onClick={() => setToast('Tidak ada notifikasi baru.')}>
+            </>}
+            <button className="icon-button notification-button" aria-label="Notifikasi" onClick={() => {
+              const pendingCount = registrationRequests.filter((request) => request.status === 'pending').length
+              if (role === 'admin' && adminAuthenticated && pendingCount) navigate('admin-users')
+              else setToast(pendingCount ? `${pendingCount} permintaan akun menunggu persetujuan administrator.` : 'Tidak ada notifikasi baru.')
+            }}>
               <Icon name="bell" />
             </button>
             <div className="avatar avatar-small">{role === 'student' && studentName ? studentName.slice(0, 2).toUpperCase() : 'DL'}</div>
@@ -792,19 +988,32 @@ function App() {
               hasSession={sessionCreated}
             />
           )}
-          {role === 'login' && page === 'teacher-login' && (
-            <TeacherLogin onSubmit={signInTeacher} />
+          {role === 'login' && (page === 'account-login' || page === 'account-register') && (
+            <AccountAccessForm
+              role={authRole}
+              mode={page === 'account-login' ? 'login' : 'register'}
+              onLogin={loginAccount}
+              onRegister={registerAccount}
+              onBack={() => { setRole('student'); navigate('student-splash') }}
+              onSwitchMode={(mode) => navigate(mode === 'login' ? 'account-login' : 'account-register')}
+            />
+          )}
+          {role === 'login' && page === 'account-pending' && (
+            <AccountPendingPage role={authRole} onBack={() => { setRole('student'); navigate('student-splash') }} />
           )}
           {role === 'admin' && !adminAuthenticated && (
             <AdminAuth
               accountExists={adminCredential !== null}
               onCreate={createAdminAccount}
               onLogin={loginAdmin}
+              onRequestAccount={() => openAccountAccess('Administrator', 'register')}
+              onBack={() => { setRole('student'); navigate('student-splash') }}
             />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-home' && (
             <AdminHome
-              users={users.length}
+              users={users.length + registrationRequests.filter((request) => request.status === 'approved').length + 1}
+              pendingRegistrations={registrationRequests.filter((request) => request.status === 'pending').length}
               classes={classes.length}
               questions={questions.length}
               sessionActive={sessionCreated}
@@ -816,10 +1025,10 @@ function App() {
             />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-users' && (
-            <AdminUsers users={users} setUsers={setUsers} onToast={setToast} />
+            <AdminUsers users={users} setUsers={setUsers} registrations={registrationRequests} onReview={reviewRegistration} onToast={setToast} onConfirm={requestConfirmation} />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-classes' && (
-            <AdminClasses classes={classes} setClasses={setClasses} setClassName={setClassName} onToast={setToast} />
+            <AdminClasses classes={classes} setClasses={setClasses} setClassName={setClassName} onToast={setToast} onConfirm={requestConfirmation} />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-sessions' && (
             <AdminSessions
@@ -829,8 +1038,9 @@ function App() {
               template={sessionTemplate}
               onCreate={navTo('session-form')}
               onOpenBoard={openBoard}
-              onJoinAsStudent={() => { setRole('student'); navigate('student-home') }}
+              onJoinAsStudent={() => openAccountAccess('Siswa', 'login')}
               onDeleteDraft={() => { setDraftSaved(false); setToast('Draft sesi dihapus.') }}
+              onConfirm={requestConfirmation}
               onEnd={() => {
                 setSessionCreated(false)
                 setDraftSaved(false)
@@ -840,7 +1050,7 @@ function App() {
             />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-settings' && (
-            <AdminSettingsPage settings={adminSettings} setSettings={setAdminSettings} onReset={resetApplicationData} />
+            <AdminSettingsPage settings={adminSettings} setSettings={setAdminSettings} onReset={resetApplicationData} onConfirm={requestConfirmation} />
           )}
           {role === 'student' && page === 'student-profile' && (
             <StudentProfile
@@ -865,6 +1075,10 @@ function App() {
               onDelete={removeQuestion}
               onImport={importQuestions}
               importErrors={questionImportErrors}
+              onView={(question) => showInfo(
+                question.chapter,
+                `${question.prompt}\n\n${question.options.map((option, index) => `${String.fromCharCode(65 + index)}. ${option}`).join('\n')}\n\nKunci jawaban: ${String.fromCharCode(65 + question.answer)}`,
+              )}
             />
           )}
           {(role === 'teacher' || (role === 'admin' && adminAuthenticated)) && page === 'question-form' && (
@@ -885,10 +1099,7 @@ function App() {
               className={className}
               onCreate={navTo('session-form')}
               onOpenBoard={openBoard}
-              onJoinAsStudent={() => {
-                setRole('student')
-                navigate('student-home')
-              }}
+              onJoinAsStudent={() => openAccountAccess('Siswa', 'login')}
             />
           )}
           {(role === 'teacher' || (role === 'admin' && adminAuthenticated)) && page === 'session-form' && (
@@ -919,6 +1130,7 @@ function App() {
               className={className}
               setClassName={setClassName}
               onToast={setToast}
+              onPrompt={requestTextInput}
             />
           )}
           {role === 'teacher' && page === 'reports' && (
@@ -1042,6 +1254,7 @@ function App() {
       {role === 'teacher' && <TeacherMobileNav page={page} navigate={navigate} />}
       {role === 'admin' && adminAuthenticated && <AdminMobileNav page={page} navigate={navigate} />}
       {toast && <div className="toast" role="status"><Icon name="check" size={18} />{toast}</div>}
+      {appDialog && <AppDialog key={appDialog.id} dialog={appDialog} onClose={() => setAppDialog(null)} onConfirm={handleDialogConfirm} />}
     </div>
   )
 }
@@ -1059,10 +1272,12 @@ function TeacherSidebar({
   page,
   navigate,
   profileName,
+  onHelp,
 }: {
   page: Page
   navigate: (page: Page) => void
   profileName: string
+  onHelp: () => void
 }) {
   return (
     <aside className="sidebar">
@@ -1086,7 +1301,7 @@ function TeacherSidebar({
           <div className="help-icon">?</div>
           <strong>Butuh bantuan?</strong>
           <span>Lihat panduan penggunaan DOLAN.</span>
-          <button onClick={() => window.alert('Panduan: buat bank soal, atur sesi, lalu bagikan kode room ke siswa.')}>Buka panduan <Icon name="arrow" size={14} /></button>
+          <button onClick={onHelp}>Buka panduan <Icon name="arrow" size={14} /></button>
         </div>
         <button className="profile-button" onClick={() => navigate('settings')}>
           <div className="avatar">{profileName ? profileName.slice(0, 2).toUpperCase() : 'DL'}</div>
@@ -1108,20 +1323,20 @@ const adminNavigation: { page: Page; label: string; icon: string }[] = [
   { page: 'admin-settings', label: 'Pengaturan', icon: 'settings' },
 ]
 
-function AdminSidebar({ page, navigate, onLogout }: { page: Page; navigate: (page: Page) => void; onLogout: () => void }) {
+function AdminSidebar({ page, navigate, onLogout, pendingCount }: { page: Page; navigate: (page: Page) => void; onLogout: () => void; pendingCount: number }) {
   return (
     <aside className="sidebar admin-sidebar">
       <Brand />
       <div className="admin-identity"><span className="admin-shield"><Icon name="shield" size={17} /></span><span><strong>Administrator</strong><small>Panel pengelolaan</small></span></div>
       <nav className="sidebar-nav" aria-label="Navigasi administrator">
-        {adminNavigation.map((item) => <button className={`nav-item ${page === item.page || (page === 'question-form' && item.page === 'admin-content') || (page === 'session-form' && item.page === 'admin-sessions') ? 'active' : ''}`} key={item.page} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19} /><span>{item.label}</span></button>)}
+        {adminNavigation.map((item) => <button className={`nav-item ${page === item.page || (page === 'question-form' && item.page === 'admin-content') || (page === 'session-form' && item.page === 'admin-sessions') ? 'active' : ''}`} key={item.page} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19} /><span>{item.label}</span>{item.page === 'admin-users' && pendingCount > 0 && <b className="nav-count">{pendingCount}</b>}</button>)}
       </nav>
       <div className="sidebar-bottom"><div className="admin-local-note"><span className="status-dot" /> Data tersimpan di browser ini</div><button className="profile-button" onClick={() => navigate('admin-settings')}><div className="avatar admin-avatar"><Icon name="shield" size={17} /></div><span><strong>Administrator</strong><small>Mode lokal</small></span><span className="profile-chevron">⌄</span></button><button className="admin-logout" onClick={onLogout}><Icon name="back" size={15} /> Keluar administrator</button></div>
     </aside>
   )
 }
 
-function AdminAuth({ accountExists, onCreate, onLogin }: { accountExists: boolean; onCreate: (email: string, password: string) => Promise<void>; onLogin: (email: string, password: string) => Promise<void> }) {
+function AdminAuth({ accountExists, onCreate, onLogin, onRequestAccount, onBack }: { accountExists: boolean; onCreate: (email: string, password: string) => Promise<void>; onLogin: (email: string, password: string) => Promise<void>; onRequestAccount: () => void; onBack: () => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
@@ -1148,6 +1363,7 @@ function AdminAuth({ accountExists, onCreate, onLogin }: { accountExists: boolea
 
   return (
     <div className="admin-auth-page">
+      <button className="back-link admin-auth-back" onClick={onBack}><Icon name="back" size={16} /> Kembali ke halaman siswa</button>
       <div className="admin-auth-brand"><Brand /><span>AREA TERBATAS</span></div>
       <div className="admin-auth-content">
         <div className="admin-auth-icon"><Icon name="shield" size={27} /></div>
@@ -1161,6 +1377,7 @@ function AdminAuth({ accountExists, onCreate, onLogin }: { accountExists: boolea
           {error && <p className="admin-auth-error" role="alert">{error}</p>}
           <Button type="submit" disabled={busy}>{busy ? 'Memproses...' : accountExists ? 'Masuk administrator' : 'Buat akun dan lanjutkan'} <Icon name="arrow" size={16} /></Button>
         </form>
+        {accountExists && <button className="text-button admin-request-link" onClick={onRequestAccount}>Ajukan akun administrator baru</button>}
         <div className="admin-auth-note"><strong>Catatan keamanan</strong><p>Akun ini tersimpan di browser ini dan kata sandi disimpan sebagai hash. Untuk akses aman antarperangkat, aplikasi tetap memerlukan backend dan autentikasi server.</p></div>
       </div>
     </div>
@@ -1177,6 +1394,7 @@ function AdminHome({
   classes,
   questions,
   sessionActive,
+  pendingRegistrations,
   onUsers,
   onClasses,
   onContent,
@@ -1187,6 +1405,7 @@ function AdminHome({
   classes: number
   questions: number
   sessionActive: boolean
+  pendingRegistrations: number
   onUsers: () => void
   onClasses: () => void
   onContent: () => void
@@ -1197,7 +1416,8 @@ function AdminHome({
     <>
       <PageHeading eyebrow="PANEL ADMINISTRATOR" title="Pusat kendali DOLAN" description="Kelola pengguna, kelas, materi, sesi, dan pengaturan aplikasi." />
       <div className="admin-welcome-banner"><span className="admin-shield"><Icon name="shield" size={22} /></span><div><strong>Administrator memiliki akses pengelolaan</strong><p>Perubahan disimpan secara lokal pada browser ini. Panel ini belum memakai server atau sistem akun.</p></div><span className="admin-local-badge">LOKAL</span></div>
-      <div className="stats-grid admin-stats"><StatCard label="Pengguna" value={String(users)} detail="Guru dan siswa" tone="blue" icon="users" /><StatCard label="Kelas" value={String(classes)} detail="Kelas terdaftar" tone="mint" icon="book" /><StatCard label="Soal" value={String(questions)} detail="Bank soal bersama" tone="orange" icon="list" /><StatCard label="Sesi aktif" value={sessionActive ? '1' : '0'} detail="Status saat ini" tone="purple" icon="game" /></div>
+      {pendingRegistrations > 0 && <button className="admin-pending-banner" onClick={onUsers}><span className="admin-pending-count">{pendingRegistrations}</span><span><strong>Permintaan akun menunggu persetujuan</strong><small>Periksa pendaftaran guru, siswa, atau administrator.</small></span><Icon name="arrow" size={17} /></button>}
+      <div className="stats-grid admin-stats"><StatCard label="Pengguna" value={String(users)} detail="Administrator, guru, dan siswa" tone="blue" icon="users" /><StatCard label="Kelas" value={String(classes)} detail="Kelas terdaftar" tone="mint" icon="book" /><StatCard label="Soal" value={String(questions)} detail="Bank soal bersama" tone="orange" icon="list" /><StatCard label="Sesi aktif" value={sessionActive ? '1' : '0'} detail="Status saat ini" tone="purple" icon="game" /></div>
       <section className="panel admin-management-panel"><div className="section-heading"><div><h2>Pengelolaan sistem</h2><p>Pilih bagian yang ingin diatur.</p></div></div><div className="admin-action-grid">
         <button className="admin-action-card" onClick={onUsers}><span className="quick-icon quick-blue"><Icon name="users" /></span><strong>Pengguna</strong><small>Tambah, aktifkan, atau hapus akun lokal</small><Icon name="arrow" size={17} /></button>
         <button className="admin-action-card" onClick={onClasses}><span className="quick-icon quick-mint"><Icon name="book" /></span><strong>Kelas</strong><small>Kelola kelas dan kode bergabung</small><Icon name="arrow" size={17} /></button>
@@ -1210,7 +1430,14 @@ function AdminHome({
   )
 }
 
-function AdminUsers({ users, setUsers, onToast }: { users: ManagedUser[]; setUsers: React.Dispatch<React.SetStateAction<ManagedUser[]>>; onToast: (message: string) => void }) {
+function AdminUsers({ users, setUsers, registrations, onReview, onToast, onConfirm }: {
+  users: ManagedUser[]
+  setUsers: React.Dispatch<React.SetStateAction<ManagedUser[]>>
+  registrations: RegistrationRequest[]
+  onReview: (id: string, status: RegistrationRequest['status']) => void
+  onToast: (message: string) => void
+  onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
+}) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<ManagedUser['role']>('Guru')
@@ -1218,7 +1445,7 @@ function AdminUsers({ users, setUsers, onToast }: { users: ManagedUser[]; setUse
   function addUser(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const normalizedEmail = email.trim().toLowerCase()
-    if (users.some((user) => user.email.toLowerCase() === normalizedEmail)) {
+    if (users.some((user) => user.email.toLowerCase() === normalizedEmail) || registrations.some((request) => request.email === normalizedEmail)) {
       onToast('Email tersebut sudah terdaftar.')
       return
     }
@@ -1230,14 +1457,23 @@ function AdminUsers({ users, setUsers, onToast }: { users: ManagedUser[]; setUse
 
   return (
     <>
-      <PageHeading eyebrow="ADMINISTRATOR · AKUN" title="Pengguna" description="Kelola daftar akun guru dan siswa pada aplikasi lokal ini." />
-      <form className="panel admin-form" onSubmit={addUser}><label>Nama<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama pengguna" required /></label><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required /></label><label>Peran<select value={role} onChange={(event) => setRole(event.target.value as ManagedUser['role'])}><option>Guru</option><option>Siswa</option></select></label><Button type="submit" icon="plus">Tambah pengguna</Button></form>
-      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Daftar pengguna</h2><p>{users.length} akun</p></div></div>{users.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><strong>{user.name}</strong></td><td>{user.email}</td><td><span className="pill pill-blue">{user.role}</span></td><td><span className={`pill ${user.active ? 'pill-mint' : 'pill-orange'}`}>{user.active ? 'Aktif' : 'Nonaktif'}</span></td><td><button className="small-action" onClick={() => setUsers((items) => items.map((item) => item.id === user.id ? { ...item, active: !item.active } : item))}>{user.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button className="small-action admin-delete-action" onClick={() => { if (window.confirm(`Hapus akun ${user.name}?`)) { setUsers((items) => items.filter((item) => item.id !== user.id)); onToast('Pengguna berhasil dihapus.') } }}>Hapus</button></td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada pengguna" description="Tambahkan akun guru atau siswa untuk mengisi daftar ini." />}</section>
+      <PageHeading eyebrow="ADMINISTRATOR · AKUN" title="Pengguna" description="Tinjau pendaftaran akun dan kelola data pengguna lokal." />
+      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Permintaan pendaftaran</h2><p>{registrations.filter((request) => request.status === 'pending').length} menunggu persetujuan</p></div></div>{registrations.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Asal sekolah</th><th>Tanggal</th><th>Status / aksi</th></tr></thead><tbody>{registrations.map((request) => <tr key={request.id}><td><strong>{request.name}</strong></td><td>{request.email}</td><td><span className="pill pill-blue">{request.role}</span></td><td>{request.role === 'Siswa' ? request.school || '—' : '—'}</td><td>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(request.createdAt))}</td><td>{request.status === 'pending' ? <><button className="small-action" onClick={() => onReview(request.id, 'approved')}>Setujui</button><button className="small-action admin-delete-action" onClick={() => onReview(request.id, 'rejected')}>Tolak</button></> : <span className={`pill ${request.status === 'approved' ? 'pill-mint' : 'pill-orange'}`}>{request.status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}</td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada pendaftaran" description="Pendaftaran baru akan muncul di sini untuk ditinjau administrator." />}</section>
+      <p className="admin-local-note-inline">Permintaan dan persetujuan ini tersimpan di browser ini saja. Sistem belum tersambung ke Supabase.</p>
+      <p className="admin-local-note-inline">Bagian berikut hanya menyimpan data manual; data tersebut tidak memiliki kredensial dan tidak dapat digunakan untuk masuk.</p>
+      <form className="panel admin-form" onSubmit={addUser}><label>Nama<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama pengguna" required /></label><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required /></label><label>Peran<select value={role} onChange={(event) => setRole(event.target.value as ManagedUser['role'])}><option>Guru</option><option>Siswa</option></select></label><Button type="submit" icon="plus">Tambah data manual</Button></form>
+      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Data pengguna manual</h2><p>{users.length} data</p></div></div>{users.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><strong>{user.name}</strong></td><td>{user.email}</td><td><span className="pill pill-blue">{user.role}</span></td><td><span className={`pill ${user.active ? 'pill-mint' : 'pill-orange'}`}>{user.active ? 'Aktif' : 'Nonaktif'}</span></td><td><button className="small-action" onClick={() => setUsers((items) => items.map((item) => item.id === user.id ? { ...item, active: !item.active } : item))}>{user.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button className="small-action admin-delete-action" onClick={() => onConfirm('Hapus pengguna?', `Data ${user.name} akan dihapus.`, () => { setUsers((items) => items.filter((item) => item.id !== user.id)); onToast('Data pengguna berhasil dihapus.') }, 'Hapus data', true)}>Hapus</button></td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada data manual" description="Tidak ada data pengguna manual." />}</section>
     </>
   )
 }
 
-function AdminClasses({ classes, setClasses, setClassName, onToast }: { classes: ClassRecord[]; setClasses: React.Dispatch<React.SetStateAction<ClassRecord[]>>; setClassName: (value: string) => void; onToast: (message: string) => void }) {
+function AdminClasses({ classes, setClasses, setClassName, onToast, onConfirm }: {
+  classes: ClassRecord[]
+  setClasses: React.Dispatch<React.SetStateAction<ClassRecord[]>>
+  setClassName: (value: string) => void
+  onToast: (message: string) => void
+  onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
+}) {
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
 
@@ -1259,29 +1495,45 @@ function AdminClasses({ classes, setClasses, setClassName, onToast }: { classes:
     <>
       <PageHeading eyebrow="ADMINISTRATOR · KELAS" title="Manajemen kelas" description="Buat dan hapus kelas, serta kelola kode bergabung." />
       <form className="panel admin-form" onSubmit={addClass}><label>Nama kelas<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama kelas" required /></label><label>Mata pelajaran (opsional)<input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Mata pelajaran" /></label><Button type="submit" icon="plus">Tambah kelas</Button></form>
-      <section className="admin-class-grid">{classes.length ? classes.map((item) => <article className="panel admin-class-card" key={item.code}><div className="class-avatar">{item.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">{item.subject || 'MATA PELAJARAN BELUM DIISI'}</span><h2>{item.name}</h2><p>Kode bergabung: <strong>{item.code}</strong></p><small>Belum ada data siswa</small></div><Button variant="danger" ariaLabel={`Hapus kelas ${item.name}`} onClick={() => { if (window.confirm(`Hapus kelas ${item.name}?`)) { setClasses((items) => items.filter((classItem) => classItem.code !== item.code)); setClassName(''); onToast('Kelas berhasil dihapus.') } }}><Icon name="trash" size={15} /></Button></article>) : <EmptyState title="Belum ada kelas" description="Kelas yang dibuat administrator akan muncul di sini." />}</section>
+      <section className="admin-class-grid">{classes.length ? classes.map((item) => <article className="panel admin-class-card" key={item.code}><div className="class-avatar">{item.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">{item.subject || 'MATA PELAJARAN BELUM DIISI'}</span><h2>{item.name}</h2><p>Kode bergabung: <strong>{item.code}</strong></p><small>Belum ada data siswa</small></div><Button variant="danger" ariaLabel={`Hapus kelas ${item.name}`} onClick={() => onConfirm('Hapus kelas?', `Kelas ${item.name} akan dihapus.`, () => { setClasses((items) => items.filter((classItem) => classItem.code !== item.code)); setClassName(''); onToast('Kelas berhasil dihapus.') }, 'Hapus kelas', true)}><Icon name="trash" size={15} /></Button></article>) : <EmptyState title="Belum ada kelas" description="Kelas yang dibuat administrator akan muncul di sini." />}</section>
     </>
   )
 }
 
-function AdminSessions({ sessionActive, draftSaved, roomCode, template, onCreate, onOpenBoard, onJoinAsStudent, onDeleteDraft, onEnd }: { sessionActive: boolean; draftSaved: boolean; roomCode: string; template: string; onCreate: () => void; onOpenBoard: () => void; onJoinAsStudent: () => void; onDeleteDraft: () => void; onEnd: () => void }) {
+function AdminSessions({ sessionActive, draftSaved, roomCode, template, onCreate, onOpenBoard, onJoinAsStudent, onDeleteDraft, onEnd, onConfirm }: {
+  sessionActive: boolean
+  draftSaved: boolean
+  roomCode: string
+  template: string
+  onCreate: () => void
+  onOpenBoard: () => void
+  onJoinAsStudent: () => void
+  onDeleteDraft: () => void
+  onEnd: () => void
+  onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
+}) {
   return (
     <>
       <PageHeading eyebrow="ADMINISTRATOR · SESI" title="Manajemen sesi" description="Pantau sesi yang aktif, buka Smartboard, atau akhiri sesi." action={<Button onClick={onCreate} icon="plus">Buat sesi</Button>} />
-      {sessionActive ? <section className="panel admin-session-card"><div className="session-details"><span className="pill pill-mint">AKTIF</span><h2>Sesi belajar baru</h2><p>{template} · Kode room <strong>{roomCode}</strong></p></div><div className="admin-session-actions"><Button variant="secondary" onClick={onOpenBoard}>Buka Smartboard</Button><Button variant="secondary" onClick={onJoinAsStudent}>Tampilan siswa</Button><Button variant="danger" onClick={() => { if (window.confirm('Akhiri sesi aktif?')) onEnd() }}>Akhiri sesi</Button></div></section> : draftSaved ? <section className="panel admin-session-card"><div className="session-details"><span className="pill pill-orange">DRAFT</span><h2>Draft sesi</h2><p>{template} · Belum dimulai</p></div><div className="admin-session-actions"><Button variant="secondary" onClick={onCreate}>Lanjutkan pengaturan</Button><Button variant="danger" onClick={() => { if (window.confirm('Hapus draft sesi?')) onDeleteDraft() }}>Hapus draft</Button></div></section> : <EmptyState title="Tidak ada sesi aktif" description="Sesi aktif akan tampil di sini setelah dibuat." action={<Button onClick={onCreate} icon="plus">Buat sesi</Button>} />}
+      {sessionActive ? <section className="panel admin-session-card"><div className="session-details"><span className="pill pill-mint">AKTIF</span><h2>Sesi belajar baru</h2><p>{template} · Kode room <strong>{roomCode}</strong></p></div><div className="admin-session-actions"><Button variant="secondary" onClick={onOpenBoard}>Buka Smartboard</Button><Button variant="secondary" onClick={onJoinAsStudent}>Tampilan siswa</Button><Button variant="danger" onClick={() => onConfirm('Akhiri sesi?', 'Sesi aktif akan dihentikan.', onEnd, 'Akhiri sesi', true)}>Akhiri sesi</Button></div></section> : draftSaved ? <section className="panel admin-session-card"><div className="session-details"><span className="pill pill-orange">DRAFT</span><h2>Draft sesi</h2><p>{template} · Belum dimulai</p></div><div className="admin-session-actions"><Button variant="secondary" onClick={onCreate}>Lanjutkan pengaturan</Button><Button variant="danger" onClick={() => onConfirm('Hapus draft sesi?', 'Draft sesi akan dihapus.', onDeleteDraft, 'Hapus draft', true)}>Hapus draft</Button></div></section> : <EmptyState title="Tidak ada sesi aktif" description="Sesi aktif akan tampil di sini setelah dibuat." action={<Button onClick={onCreate} icon="plus">Buat sesi</Button>} />}
       <section className="panel admin-session-history"><h2>Riwayat sesi</h2><EmptyState title="Belum ada riwayat sesi" description="Riwayat baru tersedia setelah sesi diselesaikan." /></section>
     </>
   )
 }
 
-function AdminSettingsPage({ settings, setSettings, onReset }: { settings: AdminSettings; setSettings: React.Dispatch<React.SetStateAction<AdminSettings>>; onReset: () => void }) {
+function AdminSettingsPage({ settings, setSettings, onReset, onConfirm }: {
+  settings: AdminSettings
+  setSettings: React.Dispatch<React.SetStateAction<AdminSettings>>
+  onReset: () => void
+  onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
+}) {
   return (
     <>
       <PageHeading eyebrow="ADMINISTRATOR · SISTEM" title="Pengaturan sistem" description="Atur akses siswa, aturan poin, dan data lokal aplikasi." />
       <div className="settings-stack">
         <section className="panel admin-setting-card"><div><h2>Akses siswa</h2><p>Izinkan siswa bergabung ke sesi dengan kode room.</p></div><label className="admin-switch"><input type="checkbox" checked={settings.studentJoinEnabled} onChange={(event) => setSettings((current) => ({ ...current, studentJoinEnabled: event.target.checked }))} /><span>{settings.studentJoinEnabled ? 'Diaktifkan' : 'Dinonaktifkan'}</span></label></section>
         <section className="panel admin-setting-card"><div><h2>Skor jawaban benar</h2><p>Poin yang ditambahkan untuk setiap jawaban benar.</p></div><label className="admin-score-input"><span>Poin</span><input type="number" min="0" max="10000" value={settings.pointsPerCorrect} onChange={(event) => setSettings((current) => ({ ...current, pointsPerCorrect: Math.min(10000, Math.max(0, Number(event.target.value))) }))} /></label></section>
-        <section className="panel admin-danger-zone"><div><h2>Kosongkan data lokal</h2><p>Menghapus pengguna, kelas, soal, sesi, skor, dan pengaturan lokal dari browser ini.</p></div><Button variant="danger" onClick={() => { if (window.confirm('Yakin ingin menghapus semua data lokal DOLAN? Tindakan ini tidak dapat dibatalkan.')) onReset() }}>Kosongkan semua data</Button></section>
+        <section className="panel admin-danger-zone"><div><h2>Kosongkan data lokal</h2><p>Menghapus pengguna, kelas, soal, sesi, skor, dan pengaturan lokal dari browser ini.</p></div><Button variant="danger" onClick={() => onConfirm('Kosongkan semua data?', 'Semua pengguna, kelas, soal, sesi, skor, dan pengaturan lokal akan dihapus. Tindakan ini tidak dapat dibatalkan.', onReset, 'Kosongkan data', true)}>Kosongkan semua data</Button></section>
       </div>
     </>
   )
@@ -1343,6 +1595,90 @@ function Button({
       {icon && <Icon name={icon} size={17} />}
       {children}
     </button>
+  )
+}
+
+function AppDialog({
+  dialog,
+  onClose,
+  onConfirm,
+}: {
+  dialog: AppDialogState
+  onClose: () => void
+  onConfirm: (value?: string) => void
+}) {
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
+
+  function submitPrompt(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!value.trim()) {
+      setError('Bagian ini wajib diisi.')
+      return
+    }
+    onConfirm(value.trim())
+  }
+
+  return (
+    <div
+      className="app-dialog-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <section
+        className="app-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="app-dialog-title"
+        aria-describedby="app-dialog-message"
+      >
+        <div className={`app-dialog-icon ${dialog.kind === 'confirm' && dialog.danger ? 'app-dialog-icon-danger' : ''}`}>
+          <Icon name={dialog.kind === 'confirm' && dialog.danger ? 'trash' : dialog.kind === 'prompt' ? 'plus' : 'bell'} size={21} />
+        </div>
+        <h2 id="app-dialog-title">{dialog.title}</h2>
+        <p id="app-dialog-message">{dialog.message}</p>
+        {dialog.kind === 'prompt' ? (
+          <form className="app-dialog-form" onSubmit={submitPrompt}>
+            <label>
+              {dialog.label}
+              <input
+                autoFocus
+                value={value}
+                onChange={(event) => {
+                  setValue(event.target.value)
+                  if (error) setError('')
+                }}
+                placeholder={dialog.placeholder}
+                maxLength={60}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'app-dialog-error' : undefined}
+              />
+            </label>
+            {error && <span className="app-dialog-error" id="app-dialog-error">{error}</span>}
+            <div className="app-dialog-actions">
+              <Button variant="secondary" onClick={onClose}>Batal</Button>
+              <Button type="submit">{dialog.submitLabel}</Button>
+            </div>
+          </form>
+        ) : (
+          <div className="app-dialog-actions">
+            <Button variant="secondary" onClick={onClose}>{dialog.kind === 'confirm' ? 'Batal' : 'Tutup'}</Button>
+            {dialog.kind === 'confirm' && (
+              <Button variant={dialog.danger ? 'danger' : 'primary'} onClick={() => onConfirm()}>{dialog.confirmLabel}</Button>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
   )
 }
 
@@ -1446,29 +1782,6 @@ function StatCard({ label, value, detail, tone, icon }: { label: string; value: 
   )
 }
 
-function TeacherLogin({ onSubmit }: { onSubmit: (event: React.FormEvent<HTMLFormElement>) => void }) {
-  return (
-    <div className="teacher-login">
-      <div className="login-brand-row"><Brand /><span>RUANG KELAS</span></div>
-      <div className="login-heading"><span className="eyebrow">RUANG BELAJAR DIGITAL</span><h1>Masuk sebagai guru</h1><p>Kelola kuis, kelas, dan sesi belajar dari satu tempat.</p></div>
-      <div className="login-columns">
-        <section className="login-connect-card">
-          <div className="fake-qr"><Icon name="game" size={48} /></div>
-          <div><span className="pill pill-orange">SMARTBOARD</span><h2>Belum terhubung</h2><p>Mulai sesi dari dashboard guru untuk menyiapkan tampilan Smartboard. Kode koneksi akan dibuat saat sesi aktif.</p></div>
-        </section>
-        <form className="login-form-card" onSubmit={onSubmit}>
-          <span className="eyebrow">AKUN PENGAJAR</span><h2>Masuk dengan akun</h2>
-          <label>Email guru<input type="email" placeholder="nama@sekolah.sch.id" required /></label>
-          <label>Kata sandi<input type="password" placeholder="Masukkan kata sandi" required minLength={4} /></label>
-          <label className="remember-check"><input type="checkbox" /> <span>Ingat perangkat ini</span></label>
-          <Button type="submit">Masuk <Icon name="arrow" size={16} /></Button>
-          <small className="login-demo-note">Login belum terhubung ke layanan akun.</small>
-        </form>
-      </div>
-    </div>
-  )
-}
-
 function QuestionBank({
   questions,
   totalCount,
@@ -1482,6 +1795,7 @@ function QuestionBank({
   onDelete,
   onImport,
   importErrors,
+  onView,
 }: {
   questions: Question[]
   totalCount: number
@@ -1495,6 +1809,7 @@ function QuestionBank({
   onDelete: (id: number) => void
   onImport: (file: File) => void
   importErrors: string[]
+  onView: (question: Question) => void
 }) {
   return (
     <>
@@ -1552,7 +1867,7 @@ function QuestionBank({
               <p className="question-preview">{question.prompt}</p>
               <div className="question-meta"><span><Icon name="list" size={14} /> 4 pilihan</span><span>{question.difficulty}</span></div>
               <div className="question-card-actions">
-                <Button variant="secondary" onClick={() => window.alert(`${question.prompt}\n\n${question.options.map((option, i) => `${String.fromCharCode(65 + i)}. ${option}`).join('\n')}`)}>Lihat soal</Button>
+                <Button variant="secondary" onClick={() => onView(question)}>Lihat soal</Button>
                 <Button variant="quiet" onClick={() => onEdit(question.id)}>Edit</Button>
                 <Button variant="danger" onClick={() => onDelete(question.id)} ariaLabel={`Hapus soal: ${question.prompt}`}><Icon name="trash" size={14} /></Button>
               </div>
@@ -1718,14 +2033,25 @@ function SessionForm({
   )
 }
 
-function ClassesPage({ classes, setClasses, className, setClassName, onToast }: { classes: ClassRecord[]; setClasses: React.Dispatch<React.SetStateAction<ClassRecord[]>>; className: string; setClassName: (value: string) => void; onToast: (message: string) => void }) {
+function ClassesPage({ classes, setClasses, className, setClassName, onToast, onPrompt }: {
+  classes: ClassRecord[]
+  setClasses: React.Dispatch<React.SetStateAction<ClassRecord[]>>
+  className: string
+  setClassName: (value: string) => void
+  onToast: (message: string) => void
+  onPrompt: (title: string, message: string, onSubmit: (value: string) => void, label?: string, placeholder?: string, submitLabel?: string) => void
+}) {
   function addClass() {
-    const name = window.prompt('Nama kelas baru?')
-    if (!name?.trim()) return
-    const item = { name: name.trim(), code: `KLS-${Math.random().toString(36).slice(2, 5).toUpperCase()}`, subject: '' }
-    setClasses((items) => [...items, item])
-    setClassName(item.name)
-    onToast('Kelas berhasil dibuat.')
+    onPrompt('Tambah kelas', 'Masukkan nama kelas yang akan dibuat.', (name) => {
+      if (classes.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+        onToast('Nama kelas tersebut sudah digunakan.')
+        return
+      }
+      const item = { name, code: `KLS-${Math.random().toString(36).slice(2, 5).toUpperCase()}`, subject: '' }
+      setClasses((items) => [...items, item])
+      setClassName(item.name)
+      onToast('Kelas berhasil dibuat.')
+    })
   }
   return (
     <>
@@ -1816,21 +2142,133 @@ function StudentHome({
   )
 }
 
-function StudentSplash({ onStart }: { onStart: () => void }) {
+function StudentSplash({
+  onStudentLogin,
+  onTeacherLogin,
+  onAdministrator,
+}: {
+  onStudentLogin: () => void
+  onTeacherLogin: () => void
+  onAdministrator: () => void
+}) {
   return (
     <div className="student-splash">
-      <span className="splash-shape splash-shape-one" />
-      <span className="splash-shape splash-shape-two" />
-      <div className="splash-main">
-        <div className="splash-logo">
-        <img className="brand-mark" src="/dolan-mark.svg" alt="" aria-hidden="true" />
-          <strong>DOLAN</strong>
-        </div>
-        <p className="splash-full-name">Digital Olah Logika<br />Ajar Nusantara</p>
-        <span className="splash-tagline">Main sambil mikir</span>
-        <Button variant="white" onClick={onStart}>Mulai belajar <Icon name="arrow" size={16} /></Button>
+      <div className="access-portal-layout">
+        <section className="access-portal-main">
+          <div className="access-portal-brand">
+            <img src="/dolan-mark.svg" alt="" aria-hidden="true" />
+            <strong>DOLAN</strong>
+          </div>
+          <span className="access-portal-eyebrow">RUANG BELAJAR DIGITAL</span>
+          <h1>Selamat datang,<br />silakan pilih!</h1>
+          <p className="access-portal-intro">Pilih peran untuk masuk atau membuat akun.</p>
+          <div className="access-portal-options">
+            <button className="access-role-option" onClick={onStudentLogin}>
+              <span className="access-role-icon"><Icon name="users" size={20} /></span>
+              <span><strong>Masuk sebagai siswa</strong><small>Belajar dan bergabung ke sesi kelas</small></span>
+              <Icon name="arrow" size={18} />
+            </button>
+            <button className="access-role-option" onClick={onTeacherLogin}>
+              <span className="access-role-icon"><Icon name="book" size={20} /></span>
+              <span><strong>Masuk sebagai guru</strong><small>Kelola kelas, soal, dan sesi belajar</small></span>
+              <Icon name="arrow" size={18} />
+            </button>
+            <button className="access-role-option" onClick={onAdministrator}>
+              <span className="access-role-icon"><Icon name="shield" size={20} /></span>
+              <span><strong>Masuk sebagai administrator</strong><small>Kelola akun dan pengaturan aplikasi</small></span>
+              <Icon name="arrow" size={18} />
+            </button>
+          </div>
+          <div className="access-portal-local-note"><span className="status-dot" /> Versi uji coba lokal · akun tersimpan di browser ini</div>
+        </section>
+        <aside className="access-portal-aside">
+          <span className="access-quote-mark">“</span>
+          <blockquote>Belajar jadi lebih seru saat bermain sambil berpikir.</blockquote>
+          <p>DOLAN · Digital Olah Logika Ajar Nusantara</p>
+        </aside>
       </div>
-      <div className="splash-footer"><span className="university-mark">D</span><span>Ruang belajar<strong>Siapkan kelas dan materi pertamamu</strong></span></div>
+    </div>
+  )
+}
+
+function AccountAccessForm({
+  role,
+  mode,
+  onLogin,
+  onRegister,
+  onBack,
+  onSwitchMode,
+}: {
+  role: AccountRole
+  mode: 'login' | 'register'
+  onLogin: (email: string, password: string) => Promise<void>
+  onRegister: (name: string, email: string, password: string, school: string) => Promise<void>
+  onBack: () => void
+  onSwitchMode: (mode: 'login' | 'register') => void
+}) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [school, setSchool] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (mode === 'register' && password !== confirmation) {
+      setError('Konfirmasi kata sandi tidak sama.')
+      return
+    }
+    setBusy(true)
+    try {
+      if (mode === 'login') await onLogin(email, password)
+      else await onRegister(name, email, password, school)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Terjadi kesalahan saat memproses akun.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="account-access-page">
+      <button className="back-link" onClick={onBack}><Icon name="back" size={16} /> Kembali ke halaman siswa</button>
+      <div className="account-access-card">
+        <div className="account-access-brand"><Brand /><span>AKUN {role.toUpperCase()}</span></div>
+        <span className="eyebrow">{mode === 'login' ? 'SELAMAT DATANG KEMBALI' : 'PENDAFTARAN AKUN'}</span>
+        <h1>{mode === 'login' ? `Masuk sebagai ${role.toLowerCase()}` : `Daftar akun ${role.toLowerCase()}`}</h1>
+        <p>{mode === 'login' ? 'Masukkan email dan kata sandi yang terdaftar.' : 'Pendaftaran akan ditinjau administrator sebelum akun dapat digunakan.'}</p>
+        <form className="account-access-form" onSubmit={submit}>
+          {mode === 'register' && <label>Nama lengkap<input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama lengkap" maxLength={80} required /></label>}
+          {mode === 'register' && role === 'Siswa' && <label>Asal sekolah<input value={school} onChange={(event) => setSchool(event.target.value)} placeholder="Nama sekolah" maxLength={150} required /></label>}
+          <label>Email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required /></label>
+          <label>Kata sandi<input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Minimal 8 karakter" minLength={8} required /></label>
+          {mode === 'register' && <label>Konfirmasi kata sandi<input type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} placeholder="Ulangi kata sandi" minLength={8} required /></label>}
+          {error && <p className="admin-auth-error" role="alert">{error}</p>}
+          <Button type="submit" disabled={busy}>{busy ? 'Memproses...' : mode === 'login' ? 'Masuk' : 'Kirim pendaftaran'} <Icon name="arrow" size={16} /></Button>
+        </form>
+        <button className="text-button account-switch-link" onClick={() => onSwitchMode(mode === 'login' ? 'register' : 'login')}>
+          {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
+        </button>
+        <div className="account-demo-note">Mode uji coba lokal: data akun hanya tersimpan pada browser ini, belum tersambung ke Supabase.</div>
+      </div>
+    </div>
+  )
+}
+
+function AccountPendingPage({ role, onBack }: { role: AccountRole; onBack: () => void }) {
+  return (
+    <div className="account-access-page">
+      <div className="account-access-card account-pending-card">
+        <span className="pending-check"><Icon name="check" size={24} /></span>
+        <span className="eyebrow">PENDAFTARAN TERKIRIM</span>
+        <h1>Menunggu verifikasi</h1>
+        <p>Pendaftaran akun {role.toLowerCase()} tersimpan di browser ini dan menunggu persetujuan administrator. Kamu dapat masuk setelah pendaftaran disetujui.</p>
+        <Button onClick={onBack}>Kembali ke halaman siswa</Button>
+        <div className="account-demo-note">Karena ini masih versi lokal, permintaan hanya terlihat oleh administrator yang memakai browser yang sama.</div>
+      </div>
     </div>
   )
 }
