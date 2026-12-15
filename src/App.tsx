@@ -2143,6 +2143,72 @@ function StudentHome({
   )
 }
 
+function SplashOrnaments() {
+  return (
+    <div className="splash-ornaments" aria-hidden="true">
+      <div className="splash-ornament ornament-book">
+        <svg viewBox="0 0 64 64" fill="none">
+          <path d="M10 17c7-4 15-3 22 2v30c-7-5-15-6-22-2V17Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M54 17c-7-4-15-3-22 2v30c7-5 15-6 22-2V17Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M16 25c4-1.5 8-1 11 1M16 33c4-1.5 8-1 11 1M48 25c-4-1.5-8-1-11 1M48 33c-4-1.5-8-1-11 1" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M38 16v14l4-3 4 3V15" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <div className="splash-ornament ornament-pen">
+        <svg viewBox="0 0 64 64" fill="none">
+          <path d="M44 10 54 20 24 50l-12 3 3-12L44 10Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M38 16 48 26M16 39l9 9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M13 48l3 3" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+      </div>
+      <div className="splash-ornament ornament-cap">
+        <svg viewBox="0 0 64 64" fill="none">
+          <path d="M32 14 8 25l24 11 24-11-24-11Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M18 30v12c0 4 6.5 8 14 8s14-4 14-8V30" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M52 27v14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="52" cy="44" r="2.8" fill="currentColor" />
+        </svg>
+      </div>
+      <div className="splash-ornament ornament-bulb">
+        <svg viewBox="0 0 64 64" fill="none">
+          <path d="M24 42h16M26 48h12M32 10v4M14 18l3 3M50 18l-3 3M11 32h4M49 32h4" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M23 36c-3-2.7-5-6.6-5-11a14 14 0 1 1 28 0c0 4.4-2 8.3-5 11-1.5 1.4-2 3.2-2 5H25c0-1.8-.5-3.6-2-5Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <div className="splash-ornament ornament-dice">
+        <svg viewBox="0 0 64 64" fill="none">
+          <rect x="12" y="12" width="40" height="40" rx="10" stroke="currentColor" strokeWidth="2.8" />
+          <circle cx="24" cy="24" r="3.2" fill="currentColor" />
+          <circle cx="40" cy="24" r="3.2" fill="currentColor" />
+          <circle cx="32" cy="32" r="3.2" fill="currentColor" />
+          <circle cx="24" cy="40" r="3.2" fill="currentColor" />
+          <circle cx="40" cy="40" r="3.2" fill="currentColor" />
+        </svg>
+      </div>
+      <div className="splash-ornament ornament-puzzle">
+        <svg viewBox="0 0 64 64" fill="none">
+          <path d="M26 14a5 5 0 1 1 10 0h10v11a5 5 0 1 1 0 10v13H35a5 5 0 1 0-10 0H14V35a5 5 0 1 1 0-10V14h12Z" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <div className="splash-ornament ornament-ruler">
+        <svg viewBox="0 0 64 64" fill="none">
+          <rect x="16" y="10" width="32" height="44" rx="5" stroke="currentColor" strokeWidth="2.8" />
+          <path d="M16 20h10M16 28h7M16 36h10M16 44h7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+      </div>
+      <div className="splash-ornament ornament-trophy">
+        <svg viewBox="0 0 64 64" fill="none">
+          <path d="M20 14h24v13c0 7-5.4 13-12 13s-12-6-12-13V14Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M20 18h-7c0 7 3 11 7 12M44 18h7c0 7-3 11-7 12M32 40v10M23 50h18" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <span className="splash-math-badge ornament-plus" aria-hidden="true">+</span>
+      <span className="splash-math-badge ornament-star" aria-hidden="true">✦</span>
+      <span className="splash-math-badge ornament-question" aria-hidden="true">?</span>
+    </div>
+  )
+}
+
 function StudentSplash({
   onStudentLogin,
   onTeacherLogin,
@@ -2154,6 +2220,7 @@ function StudentSplash({
 }) {
   return (
     <div className="student-splash">
+      <SplashOrnaments />
       <div className="access-portal-layout">
         <section className="access-portal-main">
           <div className="access-portal-brand">
