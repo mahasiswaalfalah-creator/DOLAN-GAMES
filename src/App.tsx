@@ -2148,58 +2148,70 @@ function SplashOrnaments() {
     <div className="splash-ornaments" aria-hidden="true">
       <div className="splash-ornament ornament-book">
         <svg viewBox="0 0 64 64" fill="none">
-          <path d="M10 17c7-4 15-3 22 2v30c-7-5-15-6-22-2V17Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
-          <path d="M54 17c-7-4-15-3-22 2v30c7-5 15-6 22-2V17Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
-          <path d="M16 25c4-1.5 8-1 11 1M16 33c4-1.5 8-1 11 1M48 25c-4-1.5-8-1-11 1M48 33c-4-1.5-8-1-11 1" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-          <path d="M38 16v14l4-3 4 3V15" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+          <rect x="6" y="15" width="52" height="36" rx="5" fill="#FF7D6B" stroke="#D94E3E" strokeWidth="2.2" />
+          <path d="M10 17c7-3.5 15-2.5 22 2v29c-7-4.5-15-5.5-22-2V17Z" fill="#FFFDF8" stroke="#E4DFD3" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M54 17c-7-3.5-15-2.5-22 2v29c7-4.5 15-5.5 22-2V17Z" fill="#FFF7EB" stroke="#E4DFD3" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M15 24c4-1.3 8-.9 11 1M15 31c4-1.3 8-.9 11 1M15 38c4-1.3 8-.9 11 1M49 24c-4-1.3-8-.9-11 1M49 31c-4-1.3-8-.9-11 1M49 38c-4-1.3-8-.9-11 1" stroke="#8FB0FF" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M39 16v15l3.8-2.8L46.5 31V15" fill="#FFD257" stroke="#E0A11B" strokeWidth="1.6" strokeLinejoin="round" />
         </svg>
       </div>
       <div className="splash-ornament ornament-pen">
         <svg viewBox="0 0 64 64" fill="none">
-          <path d="M44 10 54 20 24 50l-12 3 3-12L44 10Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
-          <path d="M38 16 48 26M16 39l9 9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-          <path d="M13 48l3 3" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="m42 12 10 10-25 25-10-10L42 12Z" fill="#FFD257" stroke="#DF9D1D" strokeWidth="2" strokeLinejoin="round" />
+          <path d="m45 9 4-4a3.5 3.5 0 0 1 5 0l5 5a3.5 3.5 0 0 1 0 5l-4 4-10-10Z" fill="#FF7D9B" stroke="#D84C6F" strokeWidth="2" strokeLinejoin="round" />
+          <path d="m39 15 10 10-3 3-10-10 3-3Z" fill="#E6EEFF" stroke="#9BB2E6" strokeWidth="1.6" />
+          <path d="m17 37 10 10-14 4 4-14Z" fill="#FFE6C7" stroke="#D8AE7E" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="m14.5 46 3.5 3.5-5 1.5 1.5-5Z" fill="#1E2B58" />
         </svg>
       </div>
       <div className="splash-ornament ornament-cap">
         <svg viewBox="0 0 64 64" fill="none">
-          <path d="M32 14 8 25l24 11 24-11-24-11Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
-          <path d="M18 30v12c0 4 6.5 8 14 8s14-4 14-8V30" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M52 27v14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-          <circle cx="52" cy="44" r="2.8" fill="currentColor" />
+          <path d="M18 30v12c0 4.5 6.5 8 14 8s14-3.5 14-8V30" fill="#283B7A" stroke="#182552" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M32 13 7 24.5 32 36l25-11.5L32 13Z" fill="#3B53A0" stroke="#182552" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M51 27v14" stroke="#FFD257" strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="51" cy="43.5" r="3.4" fill="#FFD257" stroke="#DF9D1D" strokeWidth="1.4" />
+          <circle cx="32" cy="24.5" r="2.6" fill="#FFD257" />
         </svg>
       </div>
       <div className="splash-ornament ornament-bulb">
         <svg viewBox="0 0 64 64" fill="none">
-          <path d="M24 42h16M26 48h12M32 10v4M14 18l3 3M50 18l-3 3M11 32h4M49 32h4" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-          <path d="M23 36c-3-2.7-5-6.6-5-11a14 14 0 1 1 28 0c0 4.4-2 8.3-5 11-1.5 1.4-2 3.2-2 5H25c0-1.8-.5-3.6-2-5Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M32 8v5M14 16l3.5 3.5M50 16l-3.5 3.5M9 31h5M50 31h5" stroke="#FFE46B" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M23 36c-3.2-2.8-5-6.6-5-11a14 14 0 1 1 28 0c0 4.4-1.8 8.2-5 11-1.5 1.4-2 3.2-2 5H25c0-1.8-.5-3.6-2-5Z" fill="#FFE46B" stroke="#E5A922" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M25 22c1.2-3 4-5 7-5.5" stroke="#FFF9D6" strokeWidth="2.6" strokeLinecap="round" />
+          <rect x="24" y="41" width="16" height="5" rx="2.5" fill="#DCE6FF" stroke="#859AC9" strokeWidth="1.6" />
+          <rect x="26" y="47" width="12" height="4.5" rx="2.2" fill="#B5C6F0" stroke="#768AB8" strokeWidth="1.6" />
         </svg>
       </div>
       <div className="splash-ornament ornament-dice">
         <svg viewBox="0 0 64 64" fill="none">
-          <rect x="12" y="12" width="40" height="40" rx="10" stroke="currentColor" strokeWidth="2.8" />
-          <circle cx="24" cy="24" r="3.2" fill="currentColor" />
-          <circle cx="40" cy="24" r="3.2" fill="currentColor" />
-          <circle cx="32" cy="32" r="3.2" fill="currentColor" />
-          <circle cx="24" cy="40" r="3.2" fill="currentColor" />
-          <circle cx="40" cy="40" r="3.2" fill="currentColor" />
+          <rect x="11" y="11" width="42" height="42" rx="11" fill="#FFFFFF" stroke="#CFDDFC" strokeWidth="2.2" />
+          <circle cx="23" cy="23" r="3.6" fill="#253775" />
+          <circle cx="41" cy="23" r="3.6" fill="#253775" />
+          <circle cx="32" cy="32" r="4" fill="#FF6F87" />
+          <circle cx="23" cy="41" r="3.6" fill="#253775" />
+          <circle cx="41" cy="41" r="3.6" fill="#253775" />
         </svg>
       </div>
       <div className="splash-ornament ornament-puzzle">
         <svg viewBox="0 0 64 64" fill="none">
-          <path d="M26 14a5 5 0 1 1 10 0h10v11a5 5 0 1 1 0 10v13H35a5 5 0 1 0-10 0H14V35a5 5 0 1 1 0-10V14h12Z" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M26 14a5 5 0 1 1 10 0h10v11a5 5 0 1 1 0 10v13H35a5 5 0 1 0-10 0H14V35a5 5 0 1 1 0-10V14h12Z" fill="#5CE0CA" stroke="#1E9E89" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M19 20h10" stroke="#B6FFF2" strokeWidth="2.4" strokeLinecap="round" />
         </svg>
       </div>
       <div className="splash-ornament ornament-ruler">
         <svg viewBox="0 0 64 64" fill="none">
-          <rect x="16" y="10" width="32" height="44" rx="5" stroke="currentColor" strokeWidth="2.8" />
-          <path d="M16 20h10M16 28h7M16 36h10M16 44h7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          <rect x="17" y="9" width="30" height="46" rx="5" fill="#FFBE5C" stroke="#D9841E" strokeWidth="2.2" />
+          <path d="M17 19h10M17 26h7M17 33h10M17 40h7M17 47h10" stroke="#6E4414" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="38" cy="20" r="2.2" fill="#FFF3D6" />
         </svg>
       </div>
       <div className="splash-ornament ornament-trophy">
         <svg viewBox="0 0 64 64" fill="none">
-          <path d="M20 14h24v13c0 7-5.4 13-12 13s-12-6-12-13V14Z" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
-          <path d="M20 18h-7c0 7 3 11 7 12M44 18h7c0 7-3 11-7 12M32 40v10M23 50h18" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M20 17h-7c0 7 3 11 7 12M44 17h7c0 7-3 11-7 12" stroke="#FFD257" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M20 13h24v14c0 7.2-5.4 13-12 13s-12-5.8-12-13V13Z" fill="#FFD257" stroke="#DF9A19" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M32 40v8" stroke="#DF9A19" strokeWidth="4" strokeLinecap="round" />
+          <rect x="22" y="47" width="20" height="6" rx="2.5" fill="#253775" stroke="#182552" strokeWidth="1.6" />
+          <path d="m32 19 1.9 3.8 4.1.6-3 2.9.7 4.1-3.7-2-3.7 2 .7-4.1-3-2.9 4.1-.6L32 19Z" fill="#FFF7D6" />
         </svg>
       </div>
       <span className="splash-math-badge ornament-plus" aria-hidden="true">+</span>
