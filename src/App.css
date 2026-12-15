@@ -314,32 +314,32 @@ button { cursor: pointer; }
 
 .splash-shell,
 .splash-shell .app-main,
-.splash-shell .page-content { background: #101316; }
+.splash-shell .page-content { background: #3564ee; }
 .splash-shell .page-content { min-height: 100vh; }
-.student-splash { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 48px clamp(22px, 6vw, 88px); background: radial-gradient(ellipse at 82% 45%, #1b2428 0%, #101316 50%, #0c0f11 100%); color: #f4f6f7; text-align: left; }
-.access-portal-layout { width: min(100%, 1220px); min-height: min(680px, calc(100vh - 96px)); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
-.access-portal-main { display: flex; flex-direction: column; justify-content: center; padding: 34px clamp(20px, 6vw, 78px) 34px 20px; }
-.access-portal-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 48px; }
-.access-portal-brand img { width: 38px; height: 38px; object-fit: contain; }
-.access-portal-brand strong { color: #f6f7fa; font: 800 20px Manrope, sans-serif; letter-spacing: 1.8px; }
-.access-portal-eyebrow { color: #9aa4aa; font-size: 9px; font-weight: 800; letter-spacing: 1.3px; }
-.access-portal-main h1 { margin: 11px 0 8px; color: #f4f6f7; font: 700 clamp(28px, 3.2vw, 38px)/1.2 Manrope, sans-serif; letter-spacing: -.7px; }
-.access-portal-intro { margin: 0 0 24px; color: #9ba4aa; font-size: 12px; }
+.student-splash { min-height: 100vh; width: 100%; display: flex; align-items: center; justify-content: center; padding: 32px clamp(22px, 6vw, 88px); background: linear-gradient(150deg, #3564ee 0%, #3564ee 65%, #315ce0 100%); color: #fff; text-align: left; }
+.access-portal-layout { width: min(100%, 1220px); min-height: min(640px, calc(100vh - 64px)); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+.access-portal-main { display: flex; flex-direction: column; justify-content: center; padding: 24px clamp(20px, 6vw, 78px) 24px 20px; }
+.access-portal-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
+.access-portal-brand img { width: 38px; height: 38px; object-fit: contain; padding: 4px; border-radius: 12px; background: #fff; box-shadow: 0 8px 18px rgba(17, 35, 102, .18); }
+.access-portal-brand strong { color: #fff; font: 800 20px Manrope, sans-serif; letter-spacing: 1.8px; }
+.access-portal-eyebrow { color: rgba(255, 255, 255, .82); font-size: 9px; font-weight: 800; letter-spacing: 1.3px; }
+.access-portal-main h1 { margin: 11px 0 8px; color: #fff; font: 700 clamp(28px, 3.2vw, 38px)/1.2 Manrope, sans-serif; letter-spacing: -.7px; }
+.access-portal-intro { margin: 0 0 24px; color: rgba(255, 255, 255, .82); font-size: 12px; }
 .access-portal-options { width: min(100%, 490px); display: grid; gap: 10px; }
-.access-role-option { min-height: 68px; display: grid; grid-template-columns: 42px 1fr 20px; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid #30383d; border-radius: 9px; background: rgba(22,27,30,.8); color: #f1f4f5; text-align: left; cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease; }
-.access-role-option:hover { transform: translateY(-1px); border-color: #3a8b75; background: #1a2324; }
-.access-role-option:focus-visible { outline: 2px solid #55c5a5; outline-offset: 3px; }
-.access-role-icon { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid #374344; border-radius: 9px; background: #202a2a; color: #66d0ae; }
+.access-role-option { min-height: 68px; display: grid; grid-template-columns: 42px 1fr 20px; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 12px; background: rgba(15, 35, 111, .2); color: #fff; text-align: left; cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease; }
+.access-role-option:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, .48); background: rgba(15, 35, 111, .34); }
+.access-role-option:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.access-role-icon { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .15); color: #fff; }
 .access-role-option > span:nth-child(2) { display: grid; gap: 4px; }
 .access-role-option strong { font-size: 11px; font-weight: 700; }
-.access-role-option small { color: #929da2; font-size: 9px; }
-.access-role-option > svg:last-child { color: #83908f; }
-.access-portal-local-note { display: flex; align-items: center; gap: 8px; margin-top: 24px; color: #8d989c; font-size: 9px; }
-.access-portal-local-note .status-dot { background: #50c6a1; }
-.access-portal-aside { display: flex; flex-direction: column; justify-content: center; padding: 50px clamp(24px, 6vw, 84px); border-left: 1px solid #2a3033; }
-.access-quote-mark { height: 58px; color: #454f51; font: 800 88px/1 Georgia, serif; }
-.access-portal-aside blockquote { max-width: 430px; margin: 0; color: #dce2e2; font: 500 clamp(23px, 2.5vw, 32px)/1.4 Manrope, sans-serif; letter-spacing: -.35px; }
-.access-portal-aside p { margin: 23px 0 0; color: #8c999b; font-size: 10px; letter-spacing: .2px; }
+.access-role-option small { color: rgba(255, 255, 255, .78); font-size: 9px; }
+.access-role-option > svg:last-child { color: rgba(255, 255, 255, .82); }
+.access-portal-local-note { display: flex; align-items: center; gap: 8px; margin-top: 24px; color: rgba(255, 255, 255, .8); font-size: 9px; }
+.access-portal-local-note .status-dot { background: #5ce5c5; box-shadow: 0 0 0 3px rgba(92, 229, 197, .22); }
+.access-portal-aside { display: flex; flex-direction: column; justify-content: center; padding: 50px clamp(24px, 6vw, 84px); border-left: 1px solid rgba(255, 255, 255, .2); }
+.access-quote-mark { height: 58px; color: rgba(255, 255, 255, .3); font: 800 88px/1 Georgia, serif; }
+.access-portal-aside blockquote { max-width: 430px; margin: 0; color: #fff; font: 500 clamp(23px, 2.5vw, 32px)/1.4 Manrope, sans-serif; letter-spacing: -.35px; }
+.access-portal-aside p { margin: 23px 0 0; color: rgba(255, 255, 255, .78); font-size: 10px; letter-spacing: .2px; }
 @media (max-width: 780px) {
   .student-splash { padding: 28px 20px; }
   .access-portal-layout { min-height: auto; grid-template-columns: minmax(0, 1fr); }

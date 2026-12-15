@@ -910,15 +910,15 @@ function App() {
       {role === 'admin' && adminAuthenticated && (
         <AdminSidebar page={page} navigate={navigate} onLogout={logoutAdmin} pendingCount={registrationRequests.filter((request) => request.status === 'pending').length} />
       )}
-      {role === 'student' && page === 'student-splash' && (
+      {role === 'student' && page === 'student-splash' ? (
         <StudentSplash
           onStudentLogin={() => openAccountAccess('Siswa', 'login')}
           onTeacherLogin={() => openAccountAccess('Guru', 'login')}
           onAdministrator={() => openAccountAccess('Administrator', 'login')}
         />
-      )}
-      <div className="app-main">
-        {!(role === 'student' && page === 'student-splash') && <header className="topbar">
+      ) : (
+        <div className="app-main">
+          <header className="topbar">
           <div className="topbar-brand">
             {role !== 'teacher' && <Brand />}
             {role === 'teacher' && (
@@ -969,9 +969,9 @@ function App() {
             }}>
               <Icon name="bell" />
             </button>
-            <div className="avatar avatar-small">{role === 'student' && studentName ? studentName.slice(0, 2).toUpperCase() : 'DL'}</div>
-          </div>
-        </header>}
+          <div className="avatar avatar-small">{role === 'student' && studentName ? studentName.slice(0, 2).toUpperCase() : 'DL'}</div>
+        </div>
+      </header>
 
         <main className="page-content">
           {role === 'teacher' && page === 'home' && (
@@ -1248,6 +1248,7 @@ function App() {
           )}
         </main>
       </div>
+      )}
       {role === 'student' && page !== 'student-splash' && (
         <StudentTabBar page={page} navigate={navigate} />
       )}
