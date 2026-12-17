@@ -7,6 +7,7 @@ import {
   deleteManagedUserRow,
   deleteQuestionRow,
   fetchActiveGameSession,
+  fetchRegistrationRequests,
   findRegistrationByEmailAndRole,
   insertClassRow,
   insertManagedUserRow,
@@ -18,6 +19,7 @@ import {
   saveAdminCredentialRow,
   saveAdminSettingsRow,
   saveGameSessionRow,
+  subscribeToRegistrationRequests,
   updateManagedUserActive,
   updateQuestionRow,
   updateRegistrationStatus,
@@ -542,6 +544,56 @@ function App() {
       cancelled = true
     }
   }, [])
+
+  async function refreshRegistrationRequests(notify = false) {
+    if (!isSupabaseConfigured) return
+    try {
+      const latest = await fetchRegistrationRequests()
+      setRegistrationRequests(latest)
+      if (notify) {
+        const pending = latest.filter((item) => item.status === 'pending').length
+        setToast(pending ? `${pending} permintaan akun menunggu persetujuan.` : 'Daftar pendaftaran sudah diperbarui.')
+      }
+    } catch (error) {
+      console.error('Gagal menyegarkan permintaan pendaftaran:', error)
+    }
+  }
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !dbConnected) return
+    const syncLatest = () => {
+      void fetchRegistrationRequests()
+        .then((latest) => setRegistrationRequests(latest))
+        .catch((error) => console.error('Gagal sinkronisasi pendaftaran:', error))
+    }
+    const unsubscribe = subscribeToRegistrationRequests(syncLatest)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncLatest()
+    }
+    window.addEventListener('focus', syncLatest)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', syncLatest)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [dbConnected])
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !adminAuthenticated) return
+    if (page !== 'admin-home' && page !== 'admin-users') return
+    let cancelled = false
+    fetchRegistrationRequests()
+      .then((latest) => {
+        if (!cancelled) setRegistrationRequests(latest)
+      })
+      .catch((error) => {
+        console.error('Gagal menyegarkan permintaan pendaftaran:', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [adminAuthenticated, page])
 
   useEffect(() => {
     if (isSupabaseConfigured) return
@@ -1110,6 +1162,7 @@ function App() {
       setAdminAuthenticated(true)
       setRole('admin')
       navigate('admin-home')
+      void refreshRegistrationRequests()
     }
   }
 
@@ -1153,6 +1206,7 @@ function App() {
       setRole('admin')
       navigate('admin-home')
       setToast('Berhasil masuk sebagai administrator.')
+      void refreshRegistrationRequests()
       return
     }
     await loginAccount(email, password, 'Administrator')
@@ -1273,11 +1327,25 @@ function App() {
             </select>
             </>}
             <button className="icon-button notification-button" aria-label="Notifikasi" onClick={() => {
-              const pendingCount = registrationRequests.filter((request) => request.status === 'pending').length
-              if (role === 'admin' && adminAuthenticated && pendingCount) navigate('admin-users')
-              else setToast(pendingCount ? `${pendingCount} permintaan akun menunggu persetujuan administrator.` : 'Tidak ada notifikasi baru.')
+              void (async () => {
+                let latest = registrationRequests
+                if (isSupabaseConfigured) {
+                  try {
+                    latest = await fetchRegistrationRequests()
+                    setRegistrationRequests(latest)
+                  } catch (error) {
+                    console.error('Gagal memuat notifikasi:', error)
+                  }
+                }
+                const pendingCount = latest.filter((request) => request.status === 'pending').length
+                if (role === 'admin' && adminAuthenticated && pendingCount) navigate('admin-users')
+                else setToast(pendingCount ? `${pendingCount} permintaan akun menunggu persetujuan administrator.` : 'Tidak ada notifikasi baru.')
+              })()
             }}>
               <Icon name="bell" />
+              {role === 'admin' && adminAuthenticated && registrationRequests.some((request) => request.status === 'pending') && (
+                <span className="notification-dot" />
+              )}
             </button>
           <div className="avatar avatar-small">{role === 'student' && studentName ? studentName.slice(0, 2).toUpperCase() : 'DL'}</div>
         </div>
@@ -1346,6 +1414,7 @@ function App() {
               onToggleUser={toggleManagedUser}
               onDeleteUser={removeManagedUser}
               onReview={reviewRegistration}
+              onRefresh={() => { void refreshRegistrationRequests(true) }}
               onConfirm={requestConfirmation}
             />
           )}
@@ -1757,7 +1826,7 @@ function AdminHome({
   )
 }
 
-function AdminUsers({ users, registrations, cloudReady, onAddUser, onToggleUser, onDeleteUser, onReview, onConfirm }: {
+function AdminUsers({ users, registrations, cloudReady, onAddUser, onToggleUser, onDeleteUser, onReview, onRefresh, onConfirm }: {
   users: ManagedUser[]
   registrations: RegistrationRequest[]
   cloudReady: boolean
@@ -1765,6 +1834,7 @@ function AdminUsers({ users, registrations, cloudReady, onAddUser, onToggleUser,
   onToggleUser: (id: string) => Promise<void>
   onDeleteUser: (id: string) => Promise<void>
   onReview: (id: string, status: RegistrationRequest['status']) => Promise<void>
+  onRefresh: () => void
   onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
 }) {
   const [name, setName] = useState('')
@@ -1783,7 +1853,7 @@ function AdminUsers({ users, registrations, cloudReady, onAddUser, onToggleUser,
   return (
     <>
       <PageHeading eyebrow="ADMINISTRATOR · AKUN" title="Pengguna" description={cloudReady ? 'Tinjau pendaftaran akun dan kelola data pengguna di Supabase.' : 'Tinjau pendaftaran akun dan kelola data pengguna lokal.'} />
-      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Permintaan pendaftaran</h2><p>{registrations.filter((request) => request.status === 'pending').length} menunggu persetujuan</p></div></div>{registrations.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Asal sekolah</th><th>Tanggal</th><th>Status / aksi</th></tr></thead><tbody>{registrations.map((request) => <tr key={request.id}><td><strong>{request.name}</strong></td><td>{request.email}</td><td><span className="pill pill-blue">{request.role}</span></td><td>{request.role === 'Siswa' ? request.school || '—' : '—'}</td><td>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(request.createdAt))}</td><td>{request.status === 'pending' ? <><button className="small-action" onClick={() => void onReview(request.id, 'approved')}>Setujui</button><button className="small-action admin-delete-action" onClick={() => void onReview(request.id, 'rejected')}>Tolak</button></> : <span className={`pill ${request.status === 'approved' ? 'pill-mint' : 'pill-orange'}`}>{request.status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}</td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada pendaftaran" description="Pendaftaran baru akan muncul di sini untuk ditinjau administrator." />}</section>
+      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Permintaan pendaftaran</h2><p>{registrations.filter((request) => request.status === 'pending').length} menunggu persetujuan</p></div>{cloudReady && <Button variant="secondary" onClick={onRefresh}>Muat ulang</Button>}</div>{registrations.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Asal sekolah</th><th>Tanggal</th><th>Status / aksi</th></tr></thead><tbody>{registrations.map((request) => <tr key={request.id}><td><strong>{request.name}</strong></td><td>{request.email}</td><td><span className="pill pill-blue">{request.role}</span></td><td>{request.role === 'Siswa' ? request.school || '—' : '—'}</td><td>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(request.createdAt))}</td><td>{request.status === 'pending' ? <><button className="small-action" onClick={() => void onReview(request.id, 'approved')}>Setujui</button><button className="small-action admin-delete-action" onClick={() => void onReview(request.id, 'rejected')}>Tolak</button></> : <span className={`pill ${request.status === 'approved' ? 'pill-mint' : 'pill-orange'}`}>{request.status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}</td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada pendaftaran" description="Pendaftaran baru akan muncul di sini untuk ditinjau administrator." />}</section>
       <p className="admin-local-note-inline">{cloudReady ? 'Permintaan dan persetujuan ini tersimpan di database Supabase sehingga dapat diakses dari perangkat mana saja.' : 'Permintaan dan persetujuan ini tersimpan di browser ini saja. Sistem belum tersambung ke Supabase.'}</p>
       <p className="admin-local-note-inline">Bagian berikut hanya menyimpan data manual; data tersebut tidak memiliki kredensial dan tidak dapat digunakan untuk masuk.</p>
       <form className="panel admin-form" onSubmit={addUser}><label>Nama<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama pengguna" required /></label><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required /></label><label>Peran<select value={role} onChange={(event) => setRole(event.target.value as ManagedUser['role'])}><option>Guru</option><option>Siswa</option></select></label><Button type="submit" icon="plus">Tambah data manual</Button></form>
@@ -2634,6 +2704,26 @@ function AccountAccessForm({
       <button className="back-link" onClick={onBack}><Icon name="back" size={16} /> Kembali ke halaman siswa</button>
       <div className="account-access-card">
         <div className="account-access-brand"><Brand /><span>AKUN {role.toUpperCase()}</span></div>
+        <div className="account-mode-tabs" role="tablist" aria-label="Pilih mode akses akun">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={mode === 'login' ? 'active' : ''}
+            onClick={() => { setError(''); onSwitchMode('login') }}
+          >
+            Masuk
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={mode === 'register' ? 'active' : ''}
+            onClick={() => { setError(''); onSwitchMode('register') }}
+          >
+            Daftar akun
+          </button>
+        </div>
         <span className="eyebrow">{mode === 'login' ? 'SELAMAT DATANG KEMBALI' : 'PENDAFTARAN AKUN'}</span>
         <h1>{mode === 'login' ? `Masuk sebagai ${role.toLowerCase()}` : `Daftar akun ${role.toLowerCase()}`}</h1>
         <p>{mode === 'login' ? 'Masukkan email dan kata sandi yang terdaftar.' : 'Pendaftaran akan ditinjau administrator sebelum akun dapat digunakan.'}</p>
@@ -2646,7 +2736,7 @@ function AccountAccessForm({
           {error && <p className="admin-auth-error" role="alert">{error}</p>}
           <Button type="submit" disabled={busy}>{busy ? 'Memproses...' : mode === 'login' ? 'Masuk' : 'Kirim pendaftaran'} <Icon name="arrow" size={16} /></Button>
         </form>
-        <button className="text-button account-switch-link" onClick={() => onSwitchMode(mode === 'login' ? 'register' : 'login')}>
+        <button className="text-button account-switch-link" onClick={() => { setError(''); onSwitchMode(mode === 'login' ? 'register' : 'login') }}>
           {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
         </button>
         <div className="account-demo-note">{cloudReady ? 'Data akun terhubung ke database Supabase dan ditinjau oleh administrator.' : 'Mode uji coba lokal: data akun hanya tersimpan pada browser ini, belum tersambung ke Supabase.'}</div>

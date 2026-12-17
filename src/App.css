@@ -262,8 +262,11 @@ button { cursor: pointer; }
 .account-access-page { min-height: calc(100vh - 90px); display: grid; place-items: center; padding: 25px 12px; }
 .account-access-page > .back-link { position: absolute; top: 94px; left: max(24px, calc((100% - 470px) / 2)); }
 .account-access-card { width: min(100%, 440px); margin: 25px auto; padding: 27px; border: 1px solid #e8ebf3; border-radius: 18px; background: #fff; box-shadow: 0 12px 40px rgba(37,54,94,.08); }
-.account-access-brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 30px; }
+.account-access-brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
 .account-access-brand > span { color: #7885a1; font-size: 8px; font-weight: 800; letter-spacing: 1px; }
+.account-mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 18px; padding: 4px; border-radius: 11px; background: #f2f5fc; border: 1px solid #e5eaf5; }
+.account-mode-tabs button { height: 34px; border: 0; border-radius: 8px; background: transparent; color: #677494; font-size: 10px; font-weight: 700; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+.account-mode-tabs button.active { background: #fff; color: var(--blue); box-shadow: 0 2px 8px rgba(34, 52, 104, .08); }
 .account-access-card h1 { margin: 6px 0; color: #18203d; font: 800 23px Manrope, sans-serif; }
 .account-access-card > p { color: #7e89a2; font-size: 10px; line-height: 1.65; }
 .account-access-form { display: grid; gap: 12px; margin-top: 19px; }

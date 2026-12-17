@@ -319,7 +319,33 @@ export async function insertRegistrationRow(request: DbRegistrationRequest): Pro
     password_hash: request.passwordHash,
     created_at: request.createdAt,
   })
+  if (error) {
+    if (error.code === '23505') throw new Error('Email tersebut sudah terdaftar.')
+    throw new Error(error.message)
+  }
+}
+
+export async function fetchRegistrationRequests(): Promise<DbRegistrationRequest[]> {
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi.')
+  const { data, error } = await supabase
+    .from('registration_requests')
+    .select('id, name, email, school, role, status, salt, password_hash, created_at')
+    .order('created_at', { ascending: true })
   if (error) throw new Error(error.message)
+  return (data ?? []).map((row) => mapRegistrationRow(row as RegistrationRow))
+}
+
+export function subscribeToRegistrationRequests(onChange: () => void): () => void {
+  if (!supabase) return () => {}
+  const channel = supabase
+    .channel('dolan-registration-requests')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'registration_requests' }, () => {
+      onChange()
+    })
+    .subscribe()
+  return () => {
+    void supabase?.removeChannel(channel)
+  }
 }
 
 export async function updateRegistrationStatus(id: string, status: DbRegistrationRequest['status']): Promise<void> {
