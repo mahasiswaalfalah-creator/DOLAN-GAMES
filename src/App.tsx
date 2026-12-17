@@ -1,6 +1,27 @@
 import readXlsxFile from 'read-excel-file/browser'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import {
+  clearAllDatabaseRows,
+  deleteClassRow,
+  deleteManagedUserRow,
+  deleteQuestionRow,
+  fetchActiveGameSession,
+  findRegistrationByEmailAndRole,
+  insertClassRow,
+  insertManagedUserRow,
+  insertQuestionRow,
+  insertQuestionRows,
+  insertRegistrationRow,
+  isSupabaseConfigured,
+  loadDatabaseSnapshot,
+  saveAdminCredentialRow,
+  saveAdminSettingsRow,
+  saveGameSessionRow,
+  updateManagedUserActive,
+  updateQuestionRow,
+  updateRegistrationStatus,
+} from './lib/supabase'
 
 type Role = 'teacher' | 'student' | 'board' | 'login' | 'admin'
 type Page =
@@ -439,7 +460,7 @@ function App() {
   )
   const [role, setRole] = useState<Role>('student')
   const [page, setPage] = useState<Page>('student-splash')
-  const [questions, setQuestions] = useState<Question[]>(readSavedQuestions)
+  const [questions, setQuestions] = useState<Question[]>(() => (isSupabaseConfigured ? [] : readSavedQuestions()))
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null)
   const [toast, setToast] = useState('')
   const [appDialog, setAppDialog] = useState<AppDialogState | null>(null)
@@ -455,12 +476,12 @@ function App() {
   const [nickname, setNickname] = useState('')
   const [studentName, setStudentName] = useState('')
   const [className, setClassName] = useState('')
-  const [classes, setClasses] = useState<ClassRecord[]>(readSavedClasses)
-  const [users, setUsers] = useState<ManagedUser[]>(readSavedUsers)
-  const [registrationRequests, setRegistrationRequests] = useState<RegistrationRequest[]>(readRegistrationRequests)
+  const [classes, setClasses] = useState<ClassRecord[]>(() => (isSupabaseConfigured ? [] : readSavedClasses()))
+  const [users, setUsers] = useState<ManagedUser[]>(() => (isSupabaseConfigured ? [] : readSavedUsers()))
+  const [registrationRequests, setRegistrationRequests] = useState<RegistrationRequest[]>(() => (isSupabaseConfigured ? [] : readRegistrationRequests()))
   const [authRole, setAuthRole] = useState<AccountRole>('Siswa')
-  const [adminSettings, setAdminSettings] = useState<AdminSettings>(readAdminSettings)
-  const [adminCredential, setAdminCredential] = useState<AdminCredential | null>(readAdminCredential)
+  const [adminSettings, setAdminSettings] = useState<AdminSettings>(() => (isSupabaseConfigured ? { studentJoinEnabled: true, pointsPerCorrect: 120 } : readAdminSettings()))
+  const [adminCredential, setAdminCredential] = useState<AdminCredential | null>(() => (isSupabaseConfigured ? null : readAdminCredential()))
   const [adminAuthenticated, setAdminAuthenticated] = useState(false)
   const [boardReturnRole, setBoardReturnRole] = useState<'teacher' | 'admin'>('teacher')
   const [newQuestion, setNewQuestion] = useState<QuestionDraft>(createEmptyQuestion)
@@ -470,6 +491,10 @@ function App() {
   const [draftSaved, setDraftSaved] = useState(false)
   const [profileName, setProfileName] = useState('')
   const [profileEmail, setProfileEmail] = useState('')
+  const [dbConnected, setDbConnected] = useState(false)
+  const [dbSyncError, setDbSyncError] = useState('')
+
+  const cloudReady = isSupabaseConfigured && dbConnected && !dbSyncError
 
   const activeQuestion = questions.length ? questions[questionIndex % questions.length] : undefined
   const filteredQuestions = useMemo(
@@ -485,6 +510,41 @@ function App() {
   )
 
   useEffect(() => {
+    if (!isSupabaseConfigured) return
+    let cancelled = false
+    loadDatabaseSnapshot()
+      .then((snapshot) => {
+        if (cancelled) return
+        setQuestions(snapshot.questions)
+        setClasses(snapshot.classes)
+        setUsers(snapshot.users)
+        setRegistrationRequests(snapshot.registrationRequests)
+        setAdminSettings(snapshot.adminSettings)
+        setAdminCredential(snapshot.adminCredential)
+        setRoomCode(snapshot.gameSession.roomCode)
+        setSessionTemplate(snapshot.gameSession.template)
+        setGameMode(snapshot.gameSession.gameMode)
+        if (snapshot.gameSession.className) setClassName(snapshot.gameSession.className)
+        setSessionCreated(snapshot.gameSession.active)
+        setDraftSaved(snapshot.gameSession.draft)
+        setDbConnected(true)
+        setDbSyncError('')
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        const message = error instanceof Error ? error.message : 'Gagal memuat data dari Supabase.'
+        console.error('Gagal memuat data Supabase:', error)
+        setDbConnected(false)
+        setDbSyncError(message)
+        setToast(`Koneksi Supabase bermasalah: ${message}`)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       localStorage.setItem(questionStorageKey, JSON.stringify(questions))
     } catch (error) {
@@ -493,6 +553,7 @@ function App() {
   }, [questions])
 
   useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       localStorage.setItem(classStorageKey, JSON.stringify(classes))
     } catch (error) {
@@ -501,6 +562,7 @@ function App() {
   }, [classes])
 
   useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       localStorage.setItem(userStorageKey, JSON.stringify(users))
     } catch (error) {
@@ -509,6 +571,7 @@ function App() {
   }, [users])
 
   useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       localStorage.setItem(registrationStorageKey, JSON.stringify(registrationRequests))
     } catch (error) {
@@ -517,6 +580,7 @@ function App() {
   }, [registrationRequests])
 
   useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       localStorage.setItem(adminSettingsStorageKey, JSON.stringify(adminSettings))
     } catch (error) {
@@ -525,6 +589,7 @@ function App() {
   }, [adminSettings])
 
   useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       if (adminCredential) localStorage.setItem(adminCredentialStorageKey, JSON.stringify(adminCredential))
       else localStorage.removeItem(adminCredentialStorageKey)
@@ -607,31 +672,43 @@ function App() {
     navigate(isPractice ? 'practice-question' : 'game')
   }
 
-  function addQuestion(event: React.FormEvent<HTMLFormElement>) {
+  async function addQuestion(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!newQuestion.prompt.trim() || !newQuestion.subject.trim() || !newQuestion.chapter.trim() || newQuestion.options.some((option) => !option.trim())) {
       setToast('Lengkapi mata pelajaran, bab, teks soal, dan keempat pilihan jawaban.')
       return
     }
-    const item: Question = {
-      id: editingQuestionId ?? Date.now(),
-      subject: newQuestion.subject,
-      chapter: newQuestion.chapter,
+    const draft: QuestionDraft = {
+      subject: newQuestion.subject.trim(),
+      chapter: newQuestion.chapter.trim(),
       level: newQuestion.level,
       difficulty: newQuestion.difficulty,
       prompt: newQuestion.prompt.trim(),
       options: newQuestion.options.map((option) => option.trim()),
       answer: newQuestion.answer,
     }
-    setQuestions((items) =>
-      editingQuestionId === null
-        ? [item, ...items]
-        : items.map((existing) => (existing.id === editingQuestionId ? item : existing)),
-    )
-    setEditingQuestionId(null)
-    setNewQuestion(createEmptyQuestion())
-    setToast(editingQuestionId === null ? 'Soal berhasil disimpan ke bank soal.' : 'Perubahan soal berhasil disimpan.')
-    navigate(role === 'admin' ? 'admin-content' : 'questions')
+    try {
+      let saved: Question
+      if (isSupabaseConfigured) {
+        saved = editingQuestionId === null
+          ? await insertQuestionRow(draft)
+          : await updateQuestionRow({ ...draft, id: editingQuestionId })
+      } else {
+        saved = { ...draft, id: editingQuestionId ?? Date.now() }
+      }
+      setQuestions((items) =>
+        editingQuestionId === null
+          ? [saved, ...items]
+          : items.map((existing) => (existing.id === editingQuestionId ? saved : existing)),
+      )
+      setEditingQuestionId(null)
+      setNewQuestion(createEmptyQuestion())
+      setToast(editingQuestionId === null ? 'Soal berhasil disimpan ke bank soal.' : 'Perubahan soal berhasil disimpan.')
+      navigate(role === 'admin' ? 'admin-content' : 'questions')
+    } catch (error) {
+      console.error('Gagal menyimpan soal:', error)
+      setToast(error instanceof Error ? `Gagal menyimpan soal: ${error.message}` : 'Gagal menyimpan soal ke database.')
+    }
   }
 
   async function importQuestions(file: File) {
@@ -649,26 +726,31 @@ function App() {
         return
       }
 
-      setQuestions((current) => {
-        const usedIds = new Set(current.map((question) => question.id))
-        let nextId = Date.now()
-        const imported = result.questions.map((question) => {
-          while (usedIds.has(nextId)) nextId += 1
-          const item = { ...question, id: nextId }
-          usedIds.add(nextId)
-          nextId += 1
-          return item
+      if (isSupabaseConfigured) {
+        const inserted = await insertQuestionRows(result.questions)
+        setQuestions((current) => [...inserted.reverse(), ...current])
+      } else {
+        setQuestions((current) => {
+          const usedIds = new Set(current.map((question) => question.id))
+          let nextId = Date.now()
+          const imported = result.questions.map((question) => {
+            while (usedIds.has(nextId)) nextId += 1
+            const item = { ...question, id: nextId }
+            usedIds.add(nextId)
+            nextId += 1
+            return item
+          })
+          return [...imported, ...current]
         })
-        return [...imported, ...current]
-      })
+      }
       setSearch('')
       setSubjectFilter('Semua')
       setToast(`${result.questions.length} soal berhasil diimpor.`)
     } catch (error) {
-      console.error('Gagal mengimpor bank soal dari CSV:', error)
-      const message = error instanceof Error ? error.message : 'Terjadi kesalahan saat membaca file CSV.'
+      console.error('Gagal mengimpor bank soal:', error)
+      const message = error instanceof Error ? error.message : 'Terjadi kesalahan saat membaca file soal.'
       setQuestionImportErrors([message])
-      setToast('Impor soal gagal. Periksa file CSV.')
+      setToast('Impor soal gagal. Periksa file soal atau koneksi database.')
     }
   }
 
@@ -707,33 +789,213 @@ function App() {
       'Hapus soal?',
       `Soal "${question.prompt}" akan dihapus dari bank soal.`,
       () => {
-        setQuestions((items) => items.filter((item) => item.id !== id))
-        setToast('Soal berhasil dihapus.')
+        void (async () => {
+          try {
+            if (isSupabaseConfigured) await deleteQuestionRow(id)
+            setQuestions((items) => items.filter((item) => item.id !== id))
+            setToast('Soal berhasil dihapus.')
+          } catch (error) {
+            console.error('Gagal menghapus soal:', error)
+            setToast(error instanceof Error ? `Gagal menghapus soal: ${error.message}` : 'Gagal menghapus soal.')
+          }
+        })()
       },
       'Hapus soal',
       true,
     )
   }
 
-  function startSession(event: React.FormEvent<HTMLFormElement>) {
+  async function addClassRecord(name: string, subject = '') {
+    const trimmedName = name.trim()
+    if (!trimmedName) return false
+    if (classes.some((item) => item.name.toLowerCase() === trimmedName.toLowerCase())) {
+      setToast('Nama kelas tersebut sudah digunakan.')
+      return false
+    }
+    const item: ClassRecord = {
+      name: trimmedName,
+      subject: subject.trim(),
+      code: `KLS-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+    }
+    try {
+      if (isSupabaseConfigured) await insertClassRow(item)
+      setClasses((items) => [...items, item])
+      setClassName(item.name)
+      setToast('Kelas berhasil dibuat.')
+      return true
+    } catch (error) {
+      console.error('Gagal membuat kelas:', error)
+      setToast(error instanceof Error ? `Gagal membuat kelas: ${error.message}` : 'Gagal membuat kelas.')
+      return false
+    }
+  }
+
+  async function removeClassRecord(code: string) {
+    try {
+      if (isSupabaseConfigured) await deleteClassRow(code)
+      setClasses((items) => items.filter((classItem) => classItem.code !== code))
+      setClassName('')
+      setToast('Kelas berhasil dihapus.')
+    } catch (error) {
+      console.error('Gagal menghapus kelas:', error)
+      setToast(error instanceof Error ? `Gagal menghapus kelas: ${error.message}` : 'Gagal menghapus kelas.')
+    }
+  }
+
+  async function addManagedUser(name: string, email: string, userRole: ManagedUser['role']) {
+    const normalizedEmail = email.trim().toLowerCase()
+    if (users.some((user) => user.email.toLowerCase() === normalizedEmail) || registrationRequests.some((request) => request.email === normalizedEmail)) {
+      setToast('Email tersebut sudah terdaftar.')
+      return false
+    }
+    const user: ManagedUser = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: name.trim(),
+      email: normalizedEmail,
+      role: userRole,
+      active: true,
+    }
+    try {
+      if (isSupabaseConfigured) await insertManagedUserRow(user)
+      setUsers((items) => [...items, user])
+      setToast('Pengguna berhasil ditambahkan.')
+      return true
+    } catch (error) {
+      console.error('Gagal menambah pengguna:', error)
+      setToast(error instanceof Error ? `Gagal menambah pengguna: ${error.message}` : 'Gagal menambah pengguna.')
+      return false
+    }
+  }
+
+  async function toggleManagedUser(id: string) {
+    const current = users.find((item) => item.id === id)
+    if (!current) return
+    const nextActive = !current.active
+    try {
+      if (isSupabaseConfigured) await updateManagedUserActive(id, nextActive)
+      setUsers((items) => items.map((item) => (item.id === id ? { ...item, active: nextActive } : item)))
+    } catch (error) {
+      console.error('Gagal memperbarui status pengguna:', error)
+      setToast(error instanceof Error ? `Gagal memperbarui status: ${error.message}` : 'Gagal memperbarui status pengguna.')
+    }
+  }
+
+  async function removeManagedUser(id: string) {
+    try {
+      if (isSupabaseConfigured) await deleteManagedUserRow(id)
+      setUsers((items) => items.filter((item) => item.id !== id))
+      setToast('Data pengguna berhasil dihapus.')
+    } catch (error) {
+      console.error('Gagal menghapus pengguna:', error)
+      setToast(error instanceof Error ? `Gagal menghapus pengguna: ${error.message}` : 'Gagal menghapus pengguna.')
+    }
+  }
+
+  async function updateAdminSettings(nextSettings: AdminSettings) {
+    setAdminSettings(nextSettings)
+    if (!isSupabaseConfigured) return
+    try {
+      await saveAdminSettingsRow(nextSettings)
+    } catch (error) {
+      console.error('Gagal menyimpan pengaturan:', error)
+      setToast(error instanceof Error ? `Gagal menyimpan pengaturan: ${error.message}` : 'Gagal menyimpan pengaturan.')
+    }
+  }
+
+  async function startSession(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!questions.length || !classes.length) {
       setToast('Buat setidaknya satu soal dan satu kelas sebelum membuat sesi.')
       return
     }
-    setSessionCreated(true)
-    setRoomCode(String(Math.floor(100000 + Math.random() * 900000)).replace(/(\d{3})(\d{3})/, '$1 $2'))
-    setDraftSaved(false)
-    setToast('Sesi game berhasil dibuat. Kode room siap dibagikan.')
-    navigate(role === 'admin' ? 'admin-sessions' : 'sessions')
+    const nextCode = String(Math.floor(100000 + Math.random() * 900000)).replace(/(\d{3})(\d{3})/, '$1 $2')
+    try {
+      if (isSupabaseConfigured) {
+        await saveGameSessionRow({
+          roomCode: nextCode,
+          template: sessionTemplate,
+          gameMode,
+          className,
+          active: true,
+          draft: false,
+        })
+      }
+      setSessionCreated(true)
+      setRoomCode(nextCode)
+      setDraftSaved(false)
+      setToast('Sesi game berhasil dibuat. Kode room siap dibagikan.')
+      navigate(role === 'admin' ? 'admin-sessions' : 'sessions')
+    } catch (error) {
+      console.error('Gagal membuat sesi game:', error)
+      setToast(error instanceof Error ? `Gagal membuat sesi: ${error.message}` : 'Gagal membuat sesi game.')
+    }
   }
 
-  function enterRoom(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!adminSettings.studentJoinEnabled) {
-      setToast('Pendaftaran siswa sedang dinonaktifkan administrator.')
-      return
+  async function saveSessionDraft() {
+    try {
+      if (isSupabaseConfigured) {
+        await saveGameSessionRow({
+          roomCode: '',
+          template: sessionTemplate,
+          gameMode,
+          className,
+          active: false,
+          draft: true,
+        })
+      }
+      setDraftSaved(true)
+      setToast('Sesi tersimpan sebagai draft.')
+      navigate(role === 'admin' ? 'admin-sessions' : 'sessions')
+    } catch (error) {
+      console.error('Gagal menyimpan draft sesi:', error)
+      setToast(error instanceof Error ? `Gagal menyimpan draft: ${error.message}` : 'Gagal menyimpan draft sesi.')
     }
+  }
+
+  async function deleteSessionDraft() {
+    try {
+      if (isSupabaseConfigured) {
+        await saveGameSessionRow({
+          roomCode: '',
+          template: sessionTemplate,
+          gameMode,
+          className,
+          active: false,
+          draft: false,
+        })
+      }
+      setDraftSaved(false)
+      setToast('Draft sesi dihapus.')
+    } catch (error) {
+      console.error('Gagal menghapus draft sesi:', error)
+      setToast(error instanceof Error ? `Gagal menghapus draft: ${error.message}` : 'Gagal menghapus draft sesi.')
+    }
+  }
+
+  async function endActiveSession() {
+    try {
+      if (isSupabaseConfigured) {
+        await saveGameSessionRow({
+          roomCode: '',
+          template: sessionTemplate,
+          gameMode,
+          className,
+          active: false,
+          draft: false,
+        })
+      }
+      setSessionCreated(false)
+      setDraftSaved(false)
+      setRoomCode('')
+      setToast('Sesi aktif telah diakhiri.')
+    } catch (error) {
+      console.error('Gagal mengakhiri sesi:', error)
+      setToast(error instanceof Error ? `Gagal mengakhiri sesi: ${error.message}` : 'Gagal mengakhiri sesi.')
+    }
+  }
+
+  async function enterRoom(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     if (joinCode.replace(/\D/g, '').length !== 6) {
       setToast('Masukkan kode room 6 digit yang tertera di Smartboard.')
       return
@@ -742,11 +1004,42 @@ function App() {
       setToast('Masukkan nama panggilan terlebih dahulu.')
       return
     }
-    if (!sessionCreated || joinCode.replace(/\D/g, '') !== roomCode.replace(/\D/g, '')) {
+
+    let currentActive = sessionCreated
+    let currentRoomCode = roomCode
+    let currentQuestions = questions
+    let currentJoinEnabled = adminSettings.studentJoinEnabled
+
+    if (isSupabaseConfigured) {
+      try {
+        const live = await fetchActiveGameSession()
+        currentActive = live.session.active
+        currentRoomCode = live.session.roomCode
+        currentQuestions = live.questions
+        currentJoinEnabled = live.settings.studentJoinEnabled
+        setSessionCreated(live.session.active)
+        setRoomCode(live.session.roomCode)
+        setSessionTemplate(live.session.template)
+        setGameMode(live.session.gameMode)
+        if (live.session.className) setClassName(live.session.className)
+        setQuestions(live.questions)
+        setAdminSettings(live.settings)
+      } catch (error) {
+        console.error('Gagal memeriksa sesi aktif:', error)
+        setToast(error instanceof Error ? `Gagal memeriksa kode room: ${error.message}` : 'Gagal memeriksa kode room.')
+        return
+      }
+    }
+
+    if (!currentJoinEnabled) {
+      setToast('Pendaftaran siswa sedang dinonaktifkan administrator.')
+      return
+    }
+    if (!currentActive || joinCode.replace(/\D/g, '') !== currentRoomCode.replace(/\D/g, '')) {
       setToast('Kode room tidak ditemukan. Minta kode dari guru yang membuat sesi.')
       return
     }
-    if (!questions.length) {
+    if (!currentQuestions.length) {
       setToast('Sesi ini belum memiliki soal.')
       return
     }
@@ -788,6 +1081,7 @@ function App() {
       passwordHash: await hashAdminPassword(password, salt),
       createdAt: new Date().toISOString(),
     }
+    if (isSupabaseConfigured) await insertRegistrationRow(request)
     setRegistrationRequests((items) => [...items, request])
     setRole('login')
     navigate('account-pending')
@@ -795,7 +1089,9 @@ function App() {
 
   async function loginAccount(email: string, password: string, requestedRole = authRole) {
     const normalizedEmail = email.trim().toLowerCase()
-    const account = registrationRequests.find((request) => request.email === normalizedEmail && request.role === requestedRole)
+    const account = isSupabaseConfigured
+      ? await findRegistrationByEmailAndRole(normalizedEmail, requestedRole)
+      : registrationRequests.find((request) => request.email === normalizedEmail && request.role === requestedRole)
     if (!account) throw new Error('Akun tidak ditemukan. Silakan daftar terlebih dahulu.')
     if (account.status === 'pending') throw new Error('Akun sedang menunggu verifikasi administrator.')
     if (account.status === 'rejected') throw new Error('Pendaftaran akun ini ditolak. Hubungi administrator.')
@@ -817,10 +1113,16 @@ function App() {
     }
   }
 
-  function reviewRegistration(id: string, status: RegistrationRequest['status']) {
-    setRegistrationRequests((items) => items.map((request) => request.id === id ? { ...request, status } : request))
-    const request = registrationRequests.find((item) => item.id === id)
-    if (request) setToast(status === 'approved' ? `Akun ${request.name} disetujui.` : `Pendaftaran ${request.name} ditolak.`)
+  async function reviewRegistration(id: string, status: RegistrationRequest['status']) {
+    try {
+      if (isSupabaseConfigured) await updateRegistrationStatus(id, status)
+      setRegistrationRequests((items) => items.map((request) => request.id === id ? { ...request, status } : request))
+      const request = registrationRequests.find((item) => item.id === id)
+      if (request) setToast(status === 'approved' ? `Akun ${request.name} disetujui.` : `Pendaftaran ${request.name} ditolak.`)
+    } catch (error) {
+      console.error('Gagal memproses persetujuan akun:', error)
+      setToast(error instanceof Error ? `Gagal memperbarui status akun: ${error.message}` : 'Gagal memperbarui status akun.')
+    }
   }
 
   async function createAdminAccount(email: string, password: string) {
@@ -835,6 +1137,7 @@ function App() {
     const saltBytes = crypto.getRandomValues(new Uint8Array(16))
     const salt = Array.from(saltBytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
     const credential = { email: normalizedEmail, salt, passwordHash: await hashAdminPassword(password, salt) }
+    if (isSupabaseConfigured) await saveAdminCredentialRow(credential)
     setAdminCredential(credential)
     setAdminAuthenticated(true)
     navigate('admin-home')
@@ -862,30 +1165,36 @@ function App() {
     setToast('Kamu sudah keluar dari panel administrator.')
   }
 
-  function resetApplicationData() {
-    setQuestions([])
-    setClasses([])
-    setUsers([])
-    setRegistrationRequests([])
-    setAdminSettings({ studentJoinEnabled: true, pointsPerCorrect: 120 })
-    setSessionCreated(false)
-    setDraftSaved(false)
-    setRoomCode('')
-    setJoinCode('')
-    setNickname('')
-    setStudentName('')
-    setClassName('')
-    setScore(0)
-    setQuestionIndex(0)
-    setSearch('')
-    setSubjectFilter('Semua')
-    setProfileName('')
-    setProfileEmail('')
-    setAdminCredential(null)
-    setAdminAuthenticated(false)
-    setRole('student')
-    navigate('student-splash')
-    setToast('Data lokal aplikasi sudah dikosongkan.')
+  async function resetApplicationData() {
+    try {
+      if (isSupabaseConfigured) await clearAllDatabaseRows()
+      setQuestions([])
+      setClasses([])
+      setUsers([])
+      setRegistrationRequests([])
+      setAdminSettings({ studentJoinEnabled: true, pointsPerCorrect: 120 })
+      setSessionCreated(false)
+      setDraftSaved(false)
+      setRoomCode('')
+      setJoinCode('')
+      setNickname('')
+      setStudentName('')
+      setClassName('')
+      setScore(0)
+      setQuestionIndex(0)
+      setSearch('')
+      setSubjectFilter('Semua')
+      setProfileName('')
+      setProfileEmail('')
+      setAdminCredential(null)
+      setAdminAuthenticated(false)
+      setRole('student')
+      navigate('student-splash')
+      setToast(isSupabaseConfigured ? 'Semua data database Supabase sudah dikosongkan.' : 'Data lokal aplikasi sudah dikosongkan.')
+    } catch (error) {
+      console.error('Gagal mengosongkan data:', error)
+      setToast(error instanceof Error ? `Gagal mengosongkan data: ${error.message}` : 'Gagal mengosongkan data.')
+    }
   }
 
   function exportReport() {
@@ -908,10 +1217,11 @@ function App() {
         <TeacherSidebar page={page} navigate={navigate} profileName={profileName} onHelp={() => showInfo('Panduan DOLAN', 'Buat bank soal, atur sesi, lalu bagikan kode room ke siswa.')} />
       )}
       {role === 'admin' && adminAuthenticated && (
-        <AdminSidebar page={page} navigate={navigate} onLogout={logoutAdmin} pendingCount={registrationRequests.filter((request) => request.status === 'pending').length} />
+        <AdminSidebar page={page} navigate={navigate} onLogout={logoutAdmin} pendingCount={registrationRequests.filter((request) => request.status === 'pending').length} cloudReady={cloudReady} />
       )}
       {role === 'student' && page === 'student-splash' ? (
         <StudentSplash
+          cloudReady={cloudReady}
           onStudentLogin={() => openAccountAccess('Siswa', 'login')}
           onTeacherLogin={() => openAccountAccess('Guru', 'login')}
           onAdministrator={() => openAccountAccess('Administrator', 'login')}
@@ -992,6 +1302,7 @@ function App() {
             <AccountAccessForm
               role={authRole}
               mode={page === 'account-login' ? 'login' : 'register'}
+              cloudReady={cloudReady}
               onLogin={loginAccount}
               onRegister={registerAccount}
               onBack={() => { setRole('student'); navigate('student-splash') }}
@@ -999,11 +1310,12 @@ function App() {
             />
           )}
           {role === 'login' && page === 'account-pending' && (
-            <AccountPendingPage role={authRole} onBack={() => { setRole('student'); navigate('student-splash') }} />
+            <AccountPendingPage role={authRole} cloudReady={cloudReady} onBack={() => { setRole('student'); navigate('student-splash') }} />
           )}
           {role === 'admin' && !adminAuthenticated && (
             <AdminAuth
               accountExists={adminCredential !== null}
+              cloudReady={cloudReady}
               onCreate={createAdminAccount}
               onLogin={loginAdmin}
               onRequestAccount={() => openAccountAccess('Administrator', 'register')}
@@ -1017,6 +1329,7 @@ function App() {
               classes={classes.length}
               questions={questions.length}
               sessionActive={sessionCreated}
+              cloudReady={cloudReady}
               onUsers={navTo('admin-users')}
               onClasses={navTo('admin-classes')}
               onContent={navTo('admin-content')}
@@ -1025,10 +1338,24 @@ function App() {
             />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-users' && (
-            <AdminUsers users={users} setUsers={setUsers} registrations={registrationRequests} onReview={reviewRegistration} onToast={setToast} onConfirm={requestConfirmation} />
+            <AdminUsers
+              users={users}
+              registrations={registrationRequests}
+              cloudReady={cloudReady}
+              onAddUser={addManagedUser}
+              onToggleUser={toggleManagedUser}
+              onDeleteUser={removeManagedUser}
+              onReview={reviewRegistration}
+              onConfirm={requestConfirmation}
+            />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-classes' && (
-            <AdminClasses classes={classes} setClasses={setClasses} setClassName={setClassName} onToast={setToast} onConfirm={requestConfirmation} />
+            <AdminClasses
+              classes={classes}
+              onAddClass={addClassRecord}
+              onDeleteClass={removeClassRecord}
+              onConfirm={requestConfirmation}
+            />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-sessions' && (
             <AdminSessions
@@ -1039,18 +1366,19 @@ function App() {
               onCreate={navTo('session-form')}
               onOpenBoard={openBoard}
               onJoinAsStudent={() => openAccountAccess('Siswa', 'login')}
-              onDeleteDraft={() => { setDraftSaved(false); setToast('Draft sesi dihapus.') }}
+              onDeleteDraft={() => { void deleteSessionDraft() }}
               onConfirm={requestConfirmation}
-              onEnd={() => {
-                setSessionCreated(false)
-                setDraftSaved(false)
-                setRoomCode('')
-                setToast('Sesi aktif telah diakhiri.')
-              }}
+              onEnd={() => { void endActiveSession() }}
             />
           )}
           {role === 'admin' && adminAuthenticated && page === 'admin-settings' && (
-            <AdminSettingsPage settings={adminSettings} setSettings={setAdminSettings} onReset={resetApplicationData} onConfirm={requestConfirmation} />
+            <AdminSettingsPage
+              settings={adminSettings}
+              cloudReady={cloudReady}
+              onUpdateSettings={updateAdminSettings}
+              onReset={resetApplicationData}
+              onConfirm={requestConfirmation}
+            />
           )}
           {role === 'student' && page === 'student-profile' && (
             <StudentProfile
@@ -1075,6 +1403,7 @@ function App() {
               onDelete={removeQuestion}
               onImport={importQuestions}
               importErrors={questionImportErrors}
+              cloudReady={cloudReady}
               onView={(question) => showInfo(
                 question.chapter,
                 `${question.prompt}\n\n${question.options.map((option, index) => `${String.fromCharCode(65 + index)}. ${option}`).join('\n')}\n\nKunci jawaban: ${String.fromCharCode(65 + question.answer)}`,
@@ -1086,7 +1415,7 @@ function App() {
               value={newQuestion}
               isEditing={editingQuestionId !== null}
               onChange={setNewQuestion}
-              onSubmit={addQuestion}
+              onSubmit={(event) => { void addQuestion(event) }}
               onCancel={() => navigate(role === 'admin' ? 'admin-content' : 'questions')}
             />
           )}
@@ -1114,22 +1443,17 @@ function App() {
               setClassName={setClassName}
               onQuestions={navTo(role === 'admin' ? 'admin-content' : 'questions')}
               onClasses={navTo(role === 'admin' ? 'admin-classes' : 'classes')}
-              onSubmit={startSession}
-              onSaveDraft={() => {
-                setDraftSaved(true)
-                setToast('Sesi tersimpan sebagai draft.')
-                navigate(role === 'admin' ? 'admin-sessions' : 'sessions')
-              }}
+              onSubmit={(event) => { void startSession(event) }}
+              onSaveDraft={() => { void saveSessionDraft() }}
               onCancel={navTo('sessions')}
             />
           )}
           {role === 'teacher' && page === 'classes' && (
             <ClassesPage
               classes={classes}
-              setClasses={setClasses}
               className={className}
               setClassName={setClassName}
-              onToast={setToast}
+              onAddClass={(name) => addClassRecord(name)}
               onPrompt={requestTextInput}
             />
           )}
@@ -1167,7 +1491,7 @@ function App() {
               setRoomCode={setJoinCode}
               nickname={nickname}
               setNickname={setNickname}
-              onSubmit={enterRoom}
+              onSubmit={(event) => { void enterRoom(event) }}
               onBack={navTo('student-home')}
             />
           )}
@@ -1324,7 +1648,7 @@ const adminNavigation: { page: Page; label: string; icon: string }[] = [
   { page: 'admin-settings', label: 'Pengaturan', icon: 'settings' },
 ]
 
-function AdminSidebar({ page, navigate, onLogout, pendingCount }: { page: Page; navigate: (page: Page) => void; onLogout: () => void; pendingCount: number }) {
+function AdminSidebar({ page, navigate, onLogout, pendingCount, cloudReady }: { page: Page; navigate: (page: Page) => void; onLogout: () => void; pendingCount: number; cloudReady: boolean }) {
   return (
     <aside className="sidebar admin-sidebar">
       <Brand />
@@ -1332,12 +1656,12 @@ function AdminSidebar({ page, navigate, onLogout, pendingCount }: { page: Page; 
       <nav className="sidebar-nav" aria-label="Navigasi administrator">
         {adminNavigation.map((item) => <button className={`nav-item ${page === item.page || (page === 'question-form' && item.page === 'admin-content') || (page === 'session-form' && item.page === 'admin-sessions') ? 'active' : ''}`} key={item.page} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19} /><span>{item.label}</span>{item.page === 'admin-users' && pendingCount > 0 && <b className="nav-count">{pendingCount}</b>}</button>)}
       </nav>
-      <div className="sidebar-bottom"><div className="admin-local-note"><span className="status-dot" /> Data tersimpan di browser ini</div><button className="profile-button" onClick={() => navigate('admin-settings')}><div className="avatar admin-avatar"><Icon name="shield" size={17} /></div><span><strong>Administrator</strong><small>Mode lokal</small></span><span className="profile-chevron">⌄</span></button><button className="admin-logout" onClick={onLogout}><Icon name="back" size={15} /> Keluar administrator</button></div>
+      <div className="sidebar-bottom"><div className="admin-local-note"><span className="status-dot" /> {cloudReady ? 'Terhubung ke Supabase' : 'Data tersimpan di browser ini'}</div><button className="profile-button" onClick={() => navigate('admin-settings')}><div className="avatar admin-avatar"><Icon name="shield" size={17} /></div><span><strong>Administrator</strong><small>{cloudReady ? 'Database Supabase' : 'Mode lokal'}</small></span><span className="profile-chevron">⌄</span></button><button className="admin-logout" onClick={onLogout}><Icon name="back" size={15} /> Keluar administrator</button></div>
     </aside>
   )
 }
 
-function AdminAuth({ accountExists, onCreate, onLogin, onRequestAccount, onBack }: { accountExists: boolean; onCreate: (email: string, password: string) => Promise<void>; onLogin: (email: string, password: string) => Promise<void>; onRequestAccount: () => void; onBack: () => void }) {
+function AdminAuth({ accountExists, cloudReady, onCreate, onLogin, onRequestAccount, onBack }: { accountExists: boolean; cloudReady: boolean; onCreate: (email: string, password: string) => Promise<void>; onLogin: (email: string, password: string) => Promise<void>; onRequestAccount: () => void; onBack: () => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
@@ -1370,7 +1694,7 @@ function AdminAuth({ accountExists, onCreate, onLogin, onRequestAccount, onBack 
         <div className="admin-auth-icon"><Icon name="shield" size={27} /></div>
         <span className="eyebrow">{accountExists ? 'AUTENTIKASI ADMINISTRATOR' : 'PENYIAPAN PERTAMA'}</span>
         <h1>{accountExists ? 'Masuk ke panel admin' : 'Buat akun administrator'}</h1>
-        <p>{accountExists ? 'Masukkan kredensial administrator untuk melanjutkan.' : 'Buat akun administrator pertama. Setelah dibuat, panel hanya dapat dibuka dengan akun ini di browser ini.'}</p>
+        <p>{accountExists ? 'Masukkan kredensial administrator untuk melanjutkan.' : cloudReady ? 'Buat akun administrator pertama untuk mengelola database DOLAN di Supabase.' : 'Buat akun administrator pertama. Setelah dibuat, panel hanya dapat dibuka dengan akun ini di browser ini.'}</p>
         <form className="admin-auth-form" onSubmit={submit}>
           <label>Email administrator<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required /></label>
           <label>Kata sandi<input type="password" autoComplete={accountExists ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Minimal 8 karakter" minLength={8} required /></label>
@@ -1379,7 +1703,7 @@ function AdminAuth({ accountExists, onCreate, onLogin, onRequestAccount, onBack 
           <Button type="submit" disabled={busy}>{busy ? 'Memproses...' : accountExists ? 'Masuk administrator' : 'Buat akun dan lanjutkan'} <Icon name="arrow" size={16} /></Button>
         </form>
         {accountExists && <button className="text-button admin-request-link" onClick={onRequestAccount}>Ajukan akun administrator baru</button>}
-        <div className="admin-auth-note"><strong>Catatan keamanan</strong><p>Akun ini tersimpan di browser ini dan kata sandi disimpan sebagai hash. Untuk akses aman antarperangkat, aplikasi tetap memerlukan backend dan autentikasi server.</p></div>
+        <div className="admin-auth-note"><strong>Catatan keamanan</strong><p>{cloudReady ? 'Kredensial administrator disimpan sebagai hash PBKDF2 di database Supabase untuk akses lintas perangkat.' : 'Akun ini tersimpan di browser ini dan kata sandi disimpan sebagai hash. Untuk akses aman antarperangkat, aplikasi tetap memerlukan backend dan autentikasi server.'}</p></div>
       </div>
     </div>
   )
@@ -1396,6 +1720,7 @@ function AdminHome({
   questions,
   sessionActive,
   pendingRegistrations,
+  cloudReady,
   onUsers,
   onClasses,
   onContent,
@@ -1407,6 +1732,7 @@ function AdminHome({
   questions: number
   sessionActive: boolean
   pendingRegistrations: number
+  cloudReady: boolean
   onUsers: () => void
   onClasses: () => void
   onContent: () => void
@@ -1416,11 +1742,11 @@ function AdminHome({
   return (
     <>
       <PageHeading eyebrow="PANEL ADMINISTRATOR" title="Pusat kendali DOLAN" description="Kelola pengguna, kelas, materi, sesi, dan pengaturan aplikasi." />
-      <div className="admin-welcome-banner"><span className="admin-shield"><Icon name="shield" size={22} /></span><div><strong>Administrator memiliki akses pengelolaan</strong><p>Perubahan disimpan secara lokal pada browser ini. Panel ini belum memakai server atau sistem akun.</p></div><span className="admin-local-badge">LOKAL</span></div>
+      <div className="admin-welcome-banner"><span className="admin-shield"><Icon name="shield" size={22} /></span><div><strong>Administrator memiliki akses pengelolaan</strong><p>{cloudReady ? 'Perubahan tersimpan langsung ke database Supabase dan tersinkron antar perangkat.' : 'Perubahan disimpan secara lokal pada browser ini. Panel ini belum memakai server atau sistem akun.'}</p></div><span className="admin-local-badge">{cloudReady ? 'SUPABASE' : 'LOKAL'}</span></div>
       {pendingRegistrations > 0 && <button className="admin-pending-banner" onClick={onUsers}><span className="admin-pending-count">{pendingRegistrations}</span><span><strong>Permintaan akun menunggu persetujuan</strong><small>Periksa pendaftaran guru, siswa, atau administrator.</small></span><Icon name="arrow" size={17} /></button>}
       <div className="stats-grid admin-stats"><StatCard label="Pengguna" value={String(users)} detail="Administrator, guru, dan siswa" tone="blue" icon="users" /><StatCard label="Kelas" value={String(classes)} detail="Kelas terdaftar" tone="mint" icon="book" /><StatCard label="Soal" value={String(questions)} detail="Bank soal bersama" tone="orange" icon="list" /><StatCard label="Sesi aktif" value={sessionActive ? '1' : '0'} detail="Status saat ini" tone="purple" icon="game" /></div>
       <section className="panel admin-management-panel"><div className="section-heading"><div><h2>Pengelolaan sistem</h2><p>Pilih bagian yang ingin diatur.</p></div></div><div className="admin-action-grid">
-        <button className="admin-action-card" onClick={onUsers}><span className="quick-icon quick-blue"><Icon name="users" /></span><strong>Pengguna</strong><small>Tambah, aktifkan, atau hapus akun lokal</small><Icon name="arrow" size={17} /></button>
+        <button className="admin-action-card" onClick={onUsers}><span className="quick-icon quick-blue"><Icon name="users" /></span><strong>Pengguna</strong><small>{cloudReady ? 'Setujui pendaftaran dan kelola akun' : 'Tambah, aktifkan, atau hapus akun lokal'}</small><Icon name="arrow" size={17} /></button>
         <button className="admin-action-card" onClick={onClasses}><span className="quick-icon quick-mint"><Icon name="book" /></span><strong>Kelas</strong><small>Kelola kelas dan kode bergabung</small><Icon name="arrow" size={17} /></button>
         <button className="admin-action-card" onClick={onContent}><span className="quick-icon quick-orange"><Icon name="list" /></span><strong>Bank soal</strong><small>Kelola semua materi dan soal</small><Icon name="arrow" size={17} /></button>
         <button className="admin-action-card" onClick={onSessions}><span className="quick-icon quick-purple"><Icon name="game" /></span><strong>Sesi game</strong><small>Atur sesi aktif dan draft</small><Icon name="arrow" size={17} /></button>
@@ -1431,72 +1757,64 @@ function AdminHome({
   )
 }
 
-function AdminUsers({ users, setUsers, registrations, onReview, onToast, onConfirm }: {
+function AdminUsers({ users, registrations, cloudReady, onAddUser, onToggleUser, onDeleteUser, onReview, onConfirm }: {
   users: ManagedUser[]
-  setUsers: React.Dispatch<React.SetStateAction<ManagedUser[]>>
   registrations: RegistrationRequest[]
-  onReview: (id: string, status: RegistrationRequest['status']) => void
-  onToast: (message: string) => void
+  cloudReady: boolean
+  onAddUser: (name: string, email: string, role: ManagedUser['role']) => Promise<boolean>
+  onToggleUser: (id: string) => Promise<void>
+  onDeleteUser: (id: string) => Promise<void>
+  onReview: (id: string, status: RegistrationRequest['status']) => Promise<void>
   onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
 }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<ManagedUser['role']>('Guru')
 
-  function addUser(event: React.FormEvent<HTMLFormElement>) {
+  async function addUser(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const normalizedEmail = email.trim().toLowerCase()
-    if (users.some((user) => user.email.toLowerCase() === normalizedEmail) || registrations.some((request) => request.email === normalizedEmail)) {
-      onToast('Email tersebut sudah terdaftar.')
-      return
+    const created = await onAddUser(name, email, role)
+    if (created) {
+      setName('')
+      setEmail('')
     }
-    setUsers((items) => [...items, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: name.trim(), email: normalizedEmail, role, active: true }])
-    setName('')
-    setEmail('')
-    onToast('Pengguna berhasil ditambahkan.')
   }
 
   return (
     <>
-      <PageHeading eyebrow="ADMINISTRATOR · AKUN" title="Pengguna" description="Tinjau pendaftaran akun dan kelola data pengguna lokal." />
-      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Permintaan pendaftaran</h2><p>{registrations.filter((request) => request.status === 'pending').length} menunggu persetujuan</p></div></div>{registrations.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Asal sekolah</th><th>Tanggal</th><th>Status / aksi</th></tr></thead><tbody>{registrations.map((request) => <tr key={request.id}><td><strong>{request.name}</strong></td><td>{request.email}</td><td><span className="pill pill-blue">{request.role}</span></td><td>{request.role === 'Siswa' ? request.school || '—' : '—'}</td><td>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(request.createdAt))}</td><td>{request.status === 'pending' ? <><button className="small-action" onClick={() => onReview(request.id, 'approved')}>Setujui</button><button className="small-action admin-delete-action" onClick={() => onReview(request.id, 'rejected')}>Tolak</button></> : <span className={`pill ${request.status === 'approved' ? 'pill-mint' : 'pill-orange'}`}>{request.status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}</td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada pendaftaran" description="Pendaftaran baru akan muncul di sini untuk ditinjau administrator." />}</section>
-      <p className="admin-local-note-inline">Permintaan dan persetujuan ini tersimpan di browser ini saja. Sistem belum tersambung ke Supabase.</p>
+      <PageHeading eyebrow="ADMINISTRATOR · AKUN" title="Pengguna" description={cloudReady ? 'Tinjau pendaftaran akun dan kelola data pengguna di Supabase.' : 'Tinjau pendaftaran akun dan kelola data pengguna lokal.'} />
+      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Permintaan pendaftaran</h2><p>{registrations.filter((request) => request.status === 'pending').length} menunggu persetujuan</p></div></div>{registrations.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Asal sekolah</th><th>Tanggal</th><th>Status / aksi</th></tr></thead><tbody>{registrations.map((request) => <tr key={request.id}><td><strong>{request.name}</strong></td><td>{request.email}</td><td><span className="pill pill-blue">{request.role}</span></td><td>{request.role === 'Siswa' ? request.school || '—' : '—'}</td><td>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(request.createdAt))}</td><td>{request.status === 'pending' ? <><button className="small-action" onClick={() => void onReview(request.id, 'approved')}>Setujui</button><button className="small-action admin-delete-action" onClick={() => void onReview(request.id, 'rejected')}>Tolak</button></> : <span className={`pill ${request.status === 'approved' ? 'pill-mint' : 'pill-orange'}`}>{request.status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}</td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada pendaftaran" description="Pendaftaran baru akan muncul di sini untuk ditinjau administrator." />}</section>
+      <p className="admin-local-note-inline">{cloudReady ? 'Permintaan dan persetujuan ini tersimpan di database Supabase sehingga dapat diakses dari perangkat mana saja.' : 'Permintaan dan persetujuan ini tersimpan di browser ini saja. Sistem belum tersambung ke Supabase.'}</p>
       <p className="admin-local-note-inline">Bagian berikut hanya menyimpan data manual; data tersebut tidak memiliki kredensial dan tidak dapat digunakan untuk masuk.</p>
       <form className="panel admin-form" onSubmit={addUser}><label>Nama<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama pengguna" required /></label><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nama@email.com" required /></label><label>Peran<select value={role} onChange={(event) => setRole(event.target.value as ManagedUser['role'])}><option>Guru</option><option>Siswa</option></select></label><Button type="submit" icon="plus">Tambah data manual</Button></form>
-      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Data pengguna manual</h2><p>{users.length} data</p></div></div>{users.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><strong>{user.name}</strong></td><td>{user.email}</td><td><span className="pill pill-blue">{user.role}</span></td><td><span className={`pill ${user.active ? 'pill-mint' : 'pill-orange'}`}>{user.active ? 'Aktif' : 'Nonaktif'}</span></td><td><button className="small-action" onClick={() => setUsers((items) => items.map((item) => item.id === user.id ? { ...item, active: !item.active } : item))}>{user.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button className="small-action admin-delete-action" onClick={() => onConfirm('Hapus pengguna?', `Data ${user.name} akan dihapus.`, () => { setUsers((items) => items.filter((item) => item.id !== user.id)); onToast('Data pengguna berhasil dihapus.') }, 'Hapus data', true)}>Hapus</button></td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada data manual" description="Tidak ada data pengguna manual." />}</section>
+      <section className="panel admin-table-panel"><div className="section-heading"><div><h2>Data pengguna manual</h2><p>{users.length} data</p></div></div>{users.length ? <div className="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><strong>{user.name}</strong></td><td>{user.email}</td><td><span className="pill pill-blue">{user.role}</span></td><td><span className={`pill ${user.active ? 'pill-mint' : 'pill-orange'}`}>{user.active ? 'Aktif' : 'Nonaktif'}</span></td><td><button className="small-action" onClick={() => void onToggleUser(user.id)}>{user.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button className="small-action admin-delete-action" onClick={() => onConfirm('Hapus pengguna?', `Data ${user.name} akan dihapus.`, () => { void onDeleteUser(user.id) }, 'Hapus data', true)}>Hapus</button></td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada data manual" description="Tidak ada data pengguna manual." />}</section>
     </>
   )
 }
 
-function AdminClasses({ classes, setClasses, setClassName, onToast, onConfirm }: {
+function AdminClasses({ classes, onAddClass, onDeleteClass, onConfirm }: {
   classes: ClassRecord[]
-  setClasses: React.Dispatch<React.SetStateAction<ClassRecord[]>>
-  setClassName: (value: string) => void
-  onToast: (message: string) => void
+  onAddClass: (name: string, subject: string) => Promise<boolean>
+  onDeleteClass: (code: string) => Promise<void>
   onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
 }) {
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
 
-  function addClass(event: React.FormEvent<HTMLFormElement>) {
+  async function addClass(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (classes.some((item) => item.name.toLowerCase() === name.trim().toLowerCase())) {
-      onToast('Nama kelas tersebut sudah digunakan.')
-      return
+    const created = await onAddClass(name, subject)
+    if (created) {
+      setName('')
+      setSubject('')
     }
-    const item = { name: name.trim(), subject: subject.trim(), code: `KLS-${Math.random().toString(36).slice(2, 5).toUpperCase()}` }
-    setClasses((items) => [...items, item])
-    setClassName(item.name)
-    setName('')
-    setSubject('')
-    onToast('Kelas berhasil dibuat.')
   }
 
   return (
     <>
       <PageHeading eyebrow="ADMINISTRATOR · KELAS" title="Manajemen kelas" description="Buat dan hapus kelas, serta kelola kode bergabung." />
       <form className="panel admin-form" onSubmit={addClass}><label>Nama kelas<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama kelas" required /></label><label>Mata pelajaran (opsional)<input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Mata pelajaran" /></label><Button type="submit" icon="plus">Tambah kelas</Button></form>
-      <section className="admin-class-grid">{classes.length ? classes.map((item) => <article className="panel admin-class-card" key={item.code}><div className="class-avatar">{item.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">{item.subject || 'MATA PELAJARAN BELUM DIISI'}</span><h2>{item.name}</h2><p>Kode bergabung: <strong>{item.code}</strong></p><small>Belum ada data siswa</small></div><Button variant="danger" ariaLabel={`Hapus kelas ${item.name}`} onClick={() => onConfirm('Hapus kelas?', `Kelas ${item.name} akan dihapus.`, () => { setClasses((items) => items.filter((classItem) => classItem.code !== item.code)); setClassName(''); onToast('Kelas berhasil dihapus.') }, 'Hapus kelas', true)}><Icon name="trash" size={15} /></Button></article>) : <EmptyState title="Belum ada kelas" description="Kelas yang dibuat administrator akan muncul di sini." />}</section>
+      <section className="admin-class-grid">{classes.length ? classes.map((item) => <article className="panel admin-class-card" key={item.code}><div className="class-avatar">{item.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">{item.subject || 'MATA PELAJARAN BELUM DIISI'}</span><h2>{item.name}</h2><p>Kode bergabung: <strong>{item.code}</strong></p><small>Belum ada data siswa</small></div><Button variant="danger" ariaLabel={`Hapus kelas ${item.name}`} onClick={() => onConfirm('Hapus kelas?', `Kelas ${item.name} akan dihapus.`, () => { void onDeleteClass(item.code) }, 'Hapus kelas', true)}><Icon name="trash" size={15} /></Button></article>) : <EmptyState title="Belum ada kelas" description="Kelas yang dibuat administrator akan muncul di sini." />}</section>
     </>
   )
 }
@@ -1522,19 +1840,20 @@ function AdminSessions({ sessionActive, draftSaved, roomCode, template, onCreate
   )
 }
 
-function AdminSettingsPage({ settings, setSettings, onReset, onConfirm }: {
+function AdminSettingsPage({ settings, cloudReady, onUpdateSettings, onReset, onConfirm }: {
   settings: AdminSettings
-  setSettings: React.Dispatch<React.SetStateAction<AdminSettings>>
-  onReset: () => void
+  cloudReady: boolean
+  onUpdateSettings: (nextSettings: AdminSettings) => Promise<void>
+  onReset: () => Promise<void>
   onConfirm: (title: string, message: string, onConfirm: () => void, confirmLabel?: string, danger?: boolean) => void
 }) {
   return (
     <>
-      <PageHeading eyebrow="ADMINISTRATOR · SISTEM" title="Pengaturan sistem" description="Atur akses siswa, aturan poin, dan data lokal aplikasi." />
+      <PageHeading eyebrow="ADMINISTRATOR · SISTEM" title="Pengaturan sistem" description={cloudReady ? 'Atur akses siswa, aturan poin, dan database Supabase.' : 'Atur akses siswa, aturan poin, dan data lokal aplikasi.'} />
       <div className="settings-stack">
-        <section className="panel admin-setting-card"><div><h2>Akses siswa</h2><p>Izinkan siswa bergabung ke sesi dengan kode room.</p></div><label className="admin-switch"><input type="checkbox" checked={settings.studentJoinEnabled} onChange={(event) => setSettings((current) => ({ ...current, studentJoinEnabled: event.target.checked }))} /><span>{settings.studentJoinEnabled ? 'Diaktifkan' : 'Dinonaktifkan'}</span></label></section>
-        <section className="panel admin-setting-card"><div><h2>Skor jawaban benar</h2><p>Poin yang ditambahkan untuk setiap jawaban benar.</p></div><label className="admin-score-input"><span>Poin</span><input type="number" min="0" max="10000" value={settings.pointsPerCorrect} onChange={(event) => setSettings((current) => ({ ...current, pointsPerCorrect: Math.min(10000, Math.max(0, Number(event.target.value))) }))} /></label></section>
-        <section className="panel admin-danger-zone"><div><h2>Kosongkan data lokal</h2><p>Menghapus pengguna, kelas, soal, sesi, skor, dan pengaturan lokal dari browser ini.</p></div><Button variant="danger" onClick={() => onConfirm('Kosongkan semua data?', 'Semua pengguna, kelas, soal, sesi, skor, dan pengaturan lokal akan dihapus. Tindakan ini tidak dapat dibatalkan.', onReset, 'Kosongkan data', true)}>Kosongkan semua data</Button></section>
+        <section className="panel admin-setting-card"><div><h2>Akses siswa</h2><p>Izinkan siswa bergabung ke sesi dengan kode room.</p></div><label className="admin-switch"><input type="checkbox" checked={settings.studentJoinEnabled} onChange={(event) => void onUpdateSettings({ ...settings, studentJoinEnabled: event.target.checked })} /><span>{settings.studentJoinEnabled ? 'Diaktifkan' : 'Dinonaktifkan'}</span></label></section>
+        <section className="panel admin-setting-card"><div><h2>Skor jawaban benar</h2><p>Poin yang ditambahkan untuk setiap jawaban benar.</p></div><label className="admin-score-input"><span>Poin</span><input type="number" min="0" max="10000" value={settings.pointsPerCorrect} onChange={(event) => void onUpdateSettings({ ...settings, pointsPerCorrect: Math.min(10000, Math.max(0, Number(event.target.value))) })} /></label></section>
+        <section className="panel admin-danger-zone"><div><h2>{cloudReady ? 'Kosongkan database Supabase' : 'Kosongkan data lokal'}</h2><p>{cloudReady ? 'Menghapus semua pengguna, kelas, soal, sesi, dan pengaturan dari database Supabase.' : 'Menghapus pengguna, kelas, soal, sesi, skor, dan pengaturan lokal dari browser ini.'}</p></div><Button variant="danger" onClick={() => onConfirm('Kosongkan semua data?', cloudReady ? 'Semua pengguna, kelas, soal, sesi, dan pengaturan di Supabase akan dihapus. Tindakan ini tidak dapat dibatalkan.' : 'Semua pengguna, kelas, soal, sesi, skor, dan pengaturan lokal akan dihapus. Tindakan ini tidak dapat dibatalkan.', () => { void onReset() }, 'Kosongkan data', true)}>Kosongkan semua data</Button></section>
       </div>
     </>
   )
@@ -1796,6 +2115,7 @@ function QuestionBank({
   onDelete,
   onImport,
   importErrors,
+  cloudReady,
   onView,
 }: {
   questions: Question[]
@@ -1810,6 +2130,7 @@ function QuestionBank({
   onDelete: (id: number) => void
   onImport: (file: File) => void
   importErrors: string[]
+  cloudReady: boolean
   onView: (question: Question) => void
 }) {
   return (
@@ -1876,7 +2197,7 @@ function QuestionBank({
           ))}
         </div>
       )}
-      {totalCount > 0 && <div className="demo-notice"><span>i</span> Soal tersimpan di browser ini.</div>}
+      {totalCount > 0 && <div className="demo-notice"><span>i</span> {cloudReady ? 'Soal tersimpan di database Supabase.' : 'Soal tersimpan di browser ini.'}</div>}
     </>
   )
 }
@@ -2034,24 +2355,16 @@ function SessionForm({
   )
 }
 
-function ClassesPage({ classes, setClasses, className, setClassName, onToast, onPrompt }: {
+function ClassesPage({ classes, className, setClassName, onAddClass, onPrompt }: {
   classes: ClassRecord[]
-  setClasses: React.Dispatch<React.SetStateAction<ClassRecord[]>>
   className: string
   setClassName: (value: string) => void
-  onToast: (message: string) => void
+  onAddClass: (name: string) => Promise<boolean>
   onPrompt: (title: string, message: string, onSubmit: (value: string) => void, label?: string, placeholder?: string, submitLabel?: string) => void
 }) {
   function addClass() {
     onPrompt('Tambah kelas', 'Masukkan nama kelas yang akan dibuat.', (name) => {
-      if (classes.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
-        onToast('Nama kelas tersebut sudah digunakan.')
-        return
-      }
-      const item = { name, code: `KLS-${Math.random().toString(36).slice(2, 5).toUpperCase()}`, subject: '' }
-      setClasses((items) => [...items, item])
-      setClassName(item.name)
-      onToast('Kelas berhasil dibuat.')
+      void onAddClass(name)
     })
   }
   return (
@@ -2222,10 +2535,12 @@ function SplashOrnaments() {
 }
 
 function StudentSplash({
+  cloudReady,
   onStudentLogin,
   onTeacherLogin,
   onAdministrator,
 }: {
+  cloudReady: boolean
   onStudentLogin: () => void
   onTeacherLogin: () => void
   onAdministrator: () => void
@@ -2259,7 +2574,7 @@ function StudentSplash({
               <Icon name="arrow" size={18} />
             </button>
           </div>
-          <div className="access-portal-local-note"><span className="status-dot" /> Versi uji coba lokal · akun tersimpan di browser ini</div>
+          <div className="access-portal-local-note"><span className="status-dot" /> {cloudReady ? 'Terhubung ke database Supabase · akses sinkron antar perangkat' : 'Versi uji coba lokal · akun tersimpan di browser ini'}</div>
         </section>
         <aside className="access-portal-aside">
           <span className="access-quote-mark">“</span>
@@ -2274,6 +2589,7 @@ function StudentSplash({
 function AccountAccessForm({
   role,
   mode,
+  cloudReady,
   onLogin,
   onRegister,
   onBack,
@@ -2281,6 +2597,7 @@ function AccountAccessForm({
 }: {
   role: AccountRole
   mode: 'login' | 'register'
+  cloudReady: boolean
   onLogin: (email: string, password: string) => Promise<void>
   onRegister: (name: string, email: string, password: string, school: string) => Promise<void>
   onBack: () => void
@@ -2332,22 +2649,22 @@ function AccountAccessForm({
         <button className="text-button account-switch-link" onClick={() => onSwitchMode(mode === 'login' ? 'register' : 'login')}>
           {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
         </button>
-        <div className="account-demo-note">Mode uji coba lokal: data akun hanya tersimpan pada browser ini, belum tersambung ke Supabase.</div>
+        <div className="account-demo-note">{cloudReady ? 'Data akun terhubung ke database Supabase dan ditinjau oleh administrator.' : 'Mode uji coba lokal: data akun hanya tersimpan pada browser ini, belum tersambung ke Supabase.'}</div>
       </div>
     </div>
   )
 }
 
-function AccountPendingPage({ role, onBack }: { role: AccountRole; onBack: () => void }) {
+function AccountPendingPage({ role, cloudReady, onBack }: { role: AccountRole; cloudReady: boolean; onBack: () => void }) {
   return (
     <div className="account-access-page">
       <div className="account-access-card account-pending-card">
         <span className="pending-check"><Icon name="check" size={24} /></span>
         <span className="eyebrow">PENDAFTARAN TERKIRIM</span>
         <h1>Menunggu verifikasi</h1>
-        <p>Pendaftaran akun {role.toLowerCase()} tersimpan di browser ini dan menunggu persetujuan administrator. Kamu dapat masuk setelah pendaftaran disetujui.</p>
+        <p>{cloudReady ? `Pendaftaran akun ${role.toLowerCase()} sudah terkirim ke database Supabase dan menunggu persetujuan administrator.` : `Pendaftaran akun ${role.toLowerCase()} tersimpan di browser ini dan menunggu persetujuan administrator. Kamu dapat masuk setelah pendaftaran disetujui.`}</p>
         <Button onClick={onBack}>Kembali ke halaman siswa</Button>
-        <div className="account-demo-note">Karena ini masih versi lokal, permintaan hanya terlihat oleh administrator yang memakai browser yang sama.</div>
+        <div className="account-demo-note">{cloudReady ? 'Setelah administrator menyetujui di panel admin, kamu bisa langsung masuk dari perangkat mana saja.' : 'Karena ini masih versi lokal, permintaan hanya terlihat oleh administrator yang memakai browser yang sama.'}</div>
       </div>
     </div>
   )
